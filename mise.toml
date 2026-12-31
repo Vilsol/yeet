@@ -1,7 +1,7 @@
 [tasks.test]
 description = "Run the tests that need no services"
 env = { CGO_ENABLED = "0" }
-run = "go test ./buffer/ ./cache/ ./server/"
+run = "go test ./buffer/ ./cache/ ./cmd/... ./server/ ./source/"
 
 [tasks.test-race]
 description = "Run the same tests with the race detector, in Docker because it needs a C compiler"
@@ -12,7 +12,7 @@ docker run --rm -e GOFLAGS=-buildvcs=false \
   -v "$PWD":/src:ro -w /src \
   -v "$(go env GOMODCACHE)":/go/pkg/mod:ro \
   -v yeet-go-build:/root/.cache/go-build \
-  golang:1.27 go test -race ./buffer/ ./cache/ ./server/
+  golang:1.27 go test -race ./buffer/ ./cache/ ./cmd/... ./server/ ./source/
 ''',
 ]
 

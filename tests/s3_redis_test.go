@@ -9,9 +9,9 @@ import (
 	"github.com/Vilsol/yeet/flat/yeet"
 	"github.com/Vilsol/yeet/source"
 	"github.com/Vilsol/yeet/utils"
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/awserr"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	flatbuffers "github.com/google/flatbuffers/go"
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog"
@@ -65,9 +65,9 @@ func UploadDocs() error {
 		return err
 	}
 
-	_, err = s.S3Client.CreateBucket(&s3.CreateBucketInput{Bucket: aws.String("yeet")})
-	var awsErr awserr.Error
-	if err != nil && !(errors.As(err, &awsErr) && awsErr.Code() == s3.ErrCodeBucketAlreadyOwnedByYou) {
+	_, err = s.S3Client.CreateBucket(context.Background(), &s3.CreateBucketInput{Bucket: aws.String("yeet")})
+	var alreadyOwned *types.BucketAlreadyOwnedByYou
+	if err != nil && !errors.As(err, &alreadyOwned) {
 		return err
 	}
 
@@ -82,7 +82,7 @@ func UploadDocs() error {
 			return err
 		}
 
-		if _, err := s.S3Client.PutObject(&s3.PutObjectInput{
+		if _, err := s.S3Client.PutObject(context.Background(), &s3.PutObjectInput{
 			Bucket: aws.String("yeet"),
 			Key:    aws.String(entry.Name()),
 			Body:   bytes.NewReader(file),
@@ -110,6 +110,36 @@ func GetRedis() (*source.S3Redis, error) {
 	}
 
 	return s, nil
+}
+
+func TestS3(t *testing.T) {
+	testza.AssertNil(t, UploadDocs())
+
+	s, err := source.NewS3("yeet", "minio", "minio123", "http://localhost:9000", "us-west-002")
+	testza.AssertNil(t, err)
+
+	found := map[string]string{}
+	_, count, err := s.IndexPath("", func(absolutePath string, cleanedPath string) int64 {
+		found[cleanedPath] = absolutePath
+		return 0
+	})
+	testza.AssertNil(t, err)
+
+	dir, _ := os.ReadDir("../docs/")
+	testza.AssertEqual(t, int64(len(dir)), count)
+	for _, entry := range dir {
+		file, _ := os.ReadFile("../docs/" + entry.Name())
+
+		replayBuffer, failed := s.Get(found["/"+entry.Name()], nil)
+		if replayBuffer == nil || failed {
+			t.Fatalf("%s: not found", entry.Name())
+		}
+		testza.AssertNil(t, replayBuffer.Process())
+
+		content, err := io.ReadAll(replayBuffer.View())
+		testza.AssertNil(t, err)
+		testza.AssertEqual(t, file, content)
+	}
 }
 
 func TestS3Redis(t *testing.T) {
