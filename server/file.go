@@ -10,16 +10,31 @@ import (
 	"github.com/Vilsol/yeet/buffer"
 )
 
+// Names in the exact form fasthttp uses, so it does not have to normalize them for every request
+var (
+	headerAcceptRanges    = []byte("Accept-Ranges")
+	headerCacheControl    = []byte("Cache-Control")
+	headerContentRange    = []byte("Content-Range")
+	headerETag            = []byte("Etag")
+	headerIfModifiedSince = []byte("If-Modified-Since")
+	headerIfNoneMatch     = []byte("If-None-Match")
+	headerIfRange         = []byte("If-Range")
+	headerLastModified    = []byte("Last-Modified")
+	headerRange           = []byte("Range")
+
+	valueBytes = []byte("bytes")
+)
+
 func serveFile(ctx *fasthttp.RequestCtx, file *buffer.ReplayBuffer, cacheControl string) {
 	header := &ctx.Response.Header
 	if cacheControl != "" {
-		header.Set("Cache-Control", cacheControl)
+		header.SetCanonical(headerCacheControl, []byte(cacheControl))
 	}
 	if file.ETag != "" {
-		header.Set("ETag", file.ETag)
+		header.SetCanonical(headerETag, []byte(file.ETag))
 	}
 	if file.LastModified != "" {
-		header.Set("Last-Modified", file.LastModified)
+		header.SetCanonical(headerLastModified, []byte(file.LastModified))
 	}
 
 	if notModified(ctx, file) {
@@ -27,12 +42,12 @@ func serveFile(ctx *fasthttp.RequestCtx, file *buffer.ReplayBuffer, cacheControl
 		return
 	}
 
-	header.Set("Accept-Ranges", "bytes")
+	header.SetCanonical(headerAcceptRanges, valueBytes)
 
 	if wantsRange(ctx, file) {
-		start, end, err := fasthttp.ParseByteRange(ctx.Request.Header.Peek("Range"), file.Size())
+		start, end, err := fasthttp.ParseByteRange(ctx.Request.Header.PeekCanonical(headerRange), file.Size())
 		if err != nil {
-			header.Set("Content-Range", "bytes */"+strconv.Itoa(file.Size()))
+			header.SetCanonical(headerContentRange, []byte("bytes */"+strconv.Itoa(file.Size())))
 			ctx.SetStatusCode(fasthttp.StatusRequestedRangeNotSatisfiable)
 			return
 		}
@@ -53,11 +68,11 @@ func notModified(ctx *fasthttp.RequestCtx, file *buffer.ReplayBuffer) bool {
 		return false
 	}
 
-	if tags := ctx.Request.Header.Peek("If-None-Match"); len(tags) > 0 {
+	if tags := ctx.Request.Header.PeekCanonical(headerIfNoneMatch); len(tags) > 0 {
 		return matchesETag(string(tags), file.ETag)
 	}
 
-	if file.LastModified == "" || len(ctx.Request.Header.Peek("If-Modified-Since")) == 0 {
+	if file.LastModified == "" || len(ctx.Request.Header.PeekCanonical(headerIfModifiedSince)) == 0 {
 		return false
 	}
 
@@ -82,13 +97,13 @@ func matchesETag(tags string, etag string) bool {
 
 // wantsRange is false for everything that is answered with the full file instead
 func wantsRange(ctx *fasthttp.RequestCtx, file *buffer.ReplayBuffer) bool {
-	requested := ctx.Request.Header.Peek("Range")
-	if !ctx.IsGet() || file.Size() == 0 || !bytes.HasPrefix(requested, []byte("bytes=")) || bytes.IndexByte(requested, ',') >= 0 {
+	requested := ctx.Request.Header.PeekCanonical(headerRange)
+	if len(requested) == 0 || !ctx.IsGet() || file.Size() == 0 || !bytes.HasPrefix(requested, []byte("bytes=")) || bytes.IndexByte(requested, ',') >= 0 {
 		return false
 	}
 
 	// Resuming only works if the file is still the same
-	condition := string(ctx.Request.Header.Peek("If-Range"))
+	condition := string(ctx.Request.Header.PeekCanonical(headerIfRange))
 	return condition == "" ||
 		condition == file.ETag && !strings.HasPrefix(condition, "W/") ||
 		condition == file.LastModified
