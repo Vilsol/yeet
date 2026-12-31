@@ -26,8 +26,12 @@ type Meta struct {
 }
 
 type ReplayBuffer struct {
-	// Meta may only be changed before the buffer is shared
+	// Meta and Encoded may only be changed before the buffer is shared
 	Meta
+
+	// Encoded returns a compressed copy, or nil if there is none yet, and if the file is
+	// of a type that gets compressed at all. It is not set if compression is not possible.
+	Encoded func(encoding string) (*ReplayBuffer, bool)
 
 	upstream io.ReadCloser
 	buffer   []byte
@@ -54,6 +58,22 @@ func NewReplayBuffer(size int, fileType string, upstream io.ReadCloser) *ReplayB
 		fileType: fileType,
 		size:     size,
 	}
+}
+
+// NewFinishedBuffer needs no upstream and no processing
+func NewFinishedBuffer(content []byte, fileType string) *ReplayBuffer {
+	return &ReplayBuffer{
+		buffer:   content,
+		allowed:  len(content),
+		done:     true,
+		fileType: fileType,
+		size:     len(content),
+	}
+}
+
+// Bytes is the whole content, it must not be used before Process was successful
+func (r *ReplayBuffer) Bytes() []byte {
+	return r.buffer[:r.size]
 }
 
 func (r *ReplayBuffer) Size() int {

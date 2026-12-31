@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -18,10 +19,17 @@ type download struct {
 	started  time.Time
 	lastUsed atomic.Int64
 
+	// loaded is closed once the download is over, finished is only set if the file
+	// is complete and in the cache
+	loaded   chan struct{}
+	finished atomic.Bool
+
+	compressibleOnce sync.Once
+	compressible     bool
+
 	// These are protected by the lock of the cache
 	bytes    int64
 	attached bool
-	finished bool
 }
 
 type commonInstance struct {

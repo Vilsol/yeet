@@ -28,6 +28,8 @@ var (
 )
 
 func serveFile(ctx *fasthttp.RequestCtx, file *buffer.ReplayBuffer, cacheControl string) {
+	file, varies := negotiate(ctx, file)
+
 	header := &ctx.Response.Header
 	if cacheControl != "" {
 		header.SetCanonical(headerCacheControl, []byte(cacheControl))
@@ -41,6 +43,8 @@ func serveFile(ctx *fasthttp.RequestCtx, file *buffer.ReplayBuffer, cacheControl
 
 	if file.ContentEncoding != "" {
 		header.SetContentEncoding(file.ContentEncoding)
+	}
+	if varies {
 		header.SetCanonical(headerVary, valueAcceptEncoding)
 	}
 
@@ -68,6 +72,30 @@ func serveFile(ctx *fasthttp.RequestCtx, file *buffer.ReplayBuffer, cacheControl
 
 	ctx.SetContentType(file.FileType())
 	ctx.SetBodyStream(file.View(), file.Size())
+}
+
+// negotiate picks a compressed copy if the client accepts it, and reports if the
+// response depends on what the client accepts
+func negotiate(ctx *fasthttp.RequestCtx, file *buffer.ReplayBuffer) (*buffer.ReplayBuffer, bool) {
+	if file.Encoded == nil {
+		return file, file.ContentEncoding != ""
+	}
+
+	encoding := ""
+	switch header := &ctx.Request.Header; {
+	case len(header.PeekCanonical(headerRange)) > 0:
+		// Ranges are always from the original
+	case header.HasAcceptEncoding("br"):
+		encoding = "br"
+	case header.HasAcceptEncoding("gzip"):
+		encoding = "gzip"
+	}
+
+	compressed, possible := file.Encoded(encoding)
+	if compressed != nil {
+		return compressed, true
+	}
+	return file, possible
 }
 
 func notModified(ctx *fasthttp.RequestCtx, file *buffer.ReplayBuffer) bool {

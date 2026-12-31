@@ -29,7 +29,7 @@ func (c *HashMapCache) cached(t *testing.T) map[string]int64 {
 		c.lock.Lock()
 		for keyVal := range c.Iter() {
 			if current := keyVal.Value.current.Load(); current != nil {
-				busy = busy || !current.finished
+				busy = busy || !current.finished.Load()
 				files[keyVal.Key] = current.bytes
 				total += current.bytes
 			}

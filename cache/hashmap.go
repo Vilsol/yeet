@@ -27,6 +27,10 @@ type HashMapCache struct {
 	indexFile   string
 	memoryLimit int64
 
+	compression bool
+	// compressions limits how many files are compressed at the same time
+	compressions chan struct{}
+
 	// lock is for changing which downloads are in the cache, reading needs no lock
 	lock       sync.Mutex
 	memoryUsed int64
@@ -44,6 +48,9 @@ func NewHashMapCache(source source.Source, hosts bool) (*HashMapCache, error) {
 	}
 
 	c := &HashMapCache{
+		compression:  viper.GetBool("compression"),
+		compressions: newCompressionSlots(),
+
 		data:   hashmap.New[string, *commonInstance](),
 		source: source,
 		hosts:  hosts,
@@ -176,11 +183,16 @@ func (c *HashMapCache) load(key string, path string, host []byte) loadResult {
 			return loadResult{failed: failed}, nil
 		}
 
-		current := &download{ReplayBuffer: replayBuffer, started: time.Now()}
+		current := &download{ReplayBuffer: replayBuffer, started: time.Now(), loaded: make(chan struct{})}
 		current.lastUsed.Store(current.started.UnixNano())
+		if c.compression {
+			c.allowCompression(current)
+		}
 		c.attach(key, instance, current)
 
 		go func() {
+			defer close(current.loaded)
+
 			if err := replayBuffer.Process(); err != nil {
 				log.Err(err).Msgf("failed to load: %s", instance.Instance.AbsolutePath)
 				// Let the next request try again

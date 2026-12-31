@@ -11,6 +11,7 @@ Serve files with yeet
       --bot-agents string           Bot User-Agent header regex (default "bot|crawl|spider|external|meta|scrap|archive|discourse")
       --bot-proxy string            Bot proxy URL
       --cache-control string        Cache-Control header for served files, empty to not send one (default "no-cache")
+      --compression[=true|false]    Compress text files with Brotli or gzip, once per file
       --expiry[=true|false]         Use cache expiry
       --expiry-interval duration    Interval between cache GC's (default 10m0s)
       --expiry-time duration        Lifetime of a cache entry (default 1h0m0s)

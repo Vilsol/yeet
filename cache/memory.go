@@ -87,7 +87,7 @@ func (c *HashMapCache) finish(key string, current *download) {
 		return
 	}
 
-	current.finished = true
+	current.finished.Store(true)
 	if c.memoryLimit > 0 && current.bytes > c.memoryLimit {
 		// Must not push out everything else first
 		if instance, ok := c.data.Get(key); ok {
@@ -157,7 +157,7 @@ func (c *HashMapCache) enforceLimit() {
 	}
 	var candidates []candidate
 	for keyVal := range c.Iter() {
-		if current := keyVal.Value.current.Load(); current != nil && current.finished {
+		if current := keyVal.Value.current.Load(); current != nil && current.finished.Load() {
 			candidates = append(candidates, candidate{KeyValue: keyVal, lastUsed: current.lastUsed.Load()})
 		}
 	}
