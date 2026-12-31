@@ -20,28 +20,30 @@ docker run -v /path/to/data:/www -p 8080:8080 ghcr.io/vilsol/yeet:latest
 
 ## Benchmarks (GOMAXPROCS=1)
 
+Measured with Go 1.27 on an AMD Ryzen 5 7600X.
+
 ### Baseline
 
 ```
-BenchmarkServerGet1ReqPerConn                            8512062              1379 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet2ReqPerConn                           11406890              1057 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet10ReqPerConn                          15189015               775 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet10KReqPerConn                         17068996               698 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet1ReqPerConn10KClients                  8310056              1409 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet2ReqPerConn10KClients                 10608926              1058 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet10ReqPerConn10KClients                15363962               773 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet100ReqPerConn10KClients               16854955               707 ns/op               0 B/op          0 allocs/op
+BenchmarkServerGet1ReqPerConn                             518497              1165 ns/op              48 B/op          1 allocs/op
+BenchmarkServerGet2ReqPerConn                             674730               841 ns/op              48 B/op          1 allocs/op
+BenchmarkServerGet10ReqPerConn                           1047085               549 ns/op              48 B/op          1 allocs/op
+BenchmarkServerGet10KReqPerConn                          1212960               499 ns/op              48 B/op          1 allocs/op
+BenchmarkServerGet1ReqPerConn10KClients                   413830              1283 ns/op              58 B/op          1 allocs/op
+BenchmarkServerGet2ReqPerConn10KClients                   621836               909 ns/op              52 B/op          1 allocs/op
+BenchmarkServerGet10ReqPerConn10KClients                  871802               597 ns/op              51 B/op          1 allocs/op
+BenchmarkServerGet100ReqPerConn10KClients                1198024               525 ns/op              50 B/op          1 allocs/op
 ```
 
 ### With cache expiry
 
 ```
-BenchmarkServerGet1ReqPerConnExpiry                      8677137              1375 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet2ReqPerConnExpiry                     11386528              1053 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet10ReqPerConnExpiry                    15480867               773 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet10KReqPerConnExpiry                   16949194               707 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet1ReqPerConn10KClientsExpiry            8515335              1388 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet2ReqPerConn10KClientsExpiry           11266317              1060 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet10ReqPerConn10KClientsExpiry          15184057               776 ns/op               0 B/op          0 allocs/op
-BenchmarkServerGet100ReqPerConn10KClientsExpiry         16339011               714 ns/op               0 B/op          0 allocs/op
+BenchmarkServerGet1ReqPerConnExpiry                       521864              1155 ns/op              48 B/op          1 allocs/op
+BenchmarkServerGet2ReqPerConnExpiry                       712425               874 ns/op              48 B/op          1 allocs/op
+BenchmarkServerGet10ReqPerConnExpiry                     1017972               574 ns/op              48 B/op          1 allocs/op
+BenchmarkServerGet10KReqPerConnExpiry                    1000000               524 ns/op              48 B/op          1 allocs/op
+BenchmarkServerGet1ReqPerConn10KClientsExpiry             398202              1288 ns/op              55 B/op          1 allocs/op
+BenchmarkServerGet2ReqPerConn10KClientsExpiry             562123               958 ns/op              53 B/op          1 allocs/op
+BenchmarkServerGet10ReqPerConn10KClientsExpiry            871999               635 ns/op              51 B/op          1 allocs/op
+BenchmarkServerGet100ReqPerConn10KClientsExpiry          1162974               498 ns/op              49 B/op          1 allocs/op
 ```
