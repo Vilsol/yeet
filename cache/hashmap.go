@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"bytes"
 	"io"
 	"time"
 
@@ -21,6 +22,8 @@ type HashMapCache struct {
 	source source.Source
 	hosts  bool
 	loads  singleflight.Group
+
+	indexFile string
 }
 
 type loadResult struct {
@@ -33,6 +36,8 @@ func NewHashMapCache(source source.Source, hosts bool) (*HashMapCache, error) {
 		data:   hashmap.New[string, *commonInstance](),
 		source: source,
 		hosts:  hosts,
+
+		indexFile: viper.GetString("index.file"),
 	}
 
 	if viper.GetBool("expiry") {
@@ -97,6 +102,19 @@ func (c *HashMapCache) Store(path string, host []byte, instance *commonInstance)
 }
 
 func (c *HashMapCache) Get(path []byte, host []byte) (string, io.Reader, int, bool) {
+	fileType, reader, size, failed := c.get(path, host)
+	if reader != nil || failed || c.indexFile == "" {
+		return fileType, reader, size, failed
+	}
+
+	index := make([]byte, 0, len(path)+1+len(c.indexFile))
+	index = append(index, bytes.TrimSuffix(path, []byte("/"))...)
+	index = append(index, '/')
+	index = append(index, c.indexFile...)
+	return c.get(index, host)
+}
+
+func (c *HashMapCache) get(path []byte, host []byte) (string, io.Reader, int, bool) {
 	key := path
 	if c.hosts {
 		key = append(host, path...)

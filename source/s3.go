@@ -2,6 +2,7 @@ package source
 
 import (
 	"context"
+	"path"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -49,9 +50,17 @@ func (s S3) IndexPath(dirPath string, f IndexFunc) (int64, int64, error) {
 	totalSize := int64(0)
 	totalCount := int64(0)
 
+	// The slash keeps www from matching www2/
+	prefix := strings.Trim(path.Clean(dirPath), "/")
+	if prefix == "." {
+		prefix = ""
+	} else if prefix != "" {
+		prefix += "/"
+	}
+
 	paginator := s3.NewListObjectsV2Paginator(s.S3Client, &s3.ListObjectsV2Input{
 		Bucket: aws.String(s.Bucket),
-		Prefix: aws.String(dirPath),
+		Prefix: aws.String(prefix),
 	})
 
 	for paginator.HasMorePages() {
@@ -66,7 +75,7 @@ func (s S3) IndexPath(dirPath string, f IndexFunc) (int64, int64, error) {
 				continue
 			}
 
-			cleanedPath := cleanPath(*object.Key, dirPath)
+			cleanedPath := cleanPath(*object.Key, prefix)
 			totalSize += f(*object.Key, cleanedPath)
 			totalCount++
 

@@ -3,6 +3,8 @@ package source
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -39,12 +41,22 @@ func TestGetS3WithoutContentLength(t *testing.T) {
 	}
 }
 
-func TestS3IndexSkipsFolderMarkers(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+// listing answers like a bucket that holds these keys
+func listing(keys ...string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
-		_, _ = w.Write([]byte(`<ListBucketResult><IsTruncated>false</IsTruncated>` +
-			`<Contents><Key>docs/</Key></Contents><Contents><Key>docs/a.txt</Key></Contents></ListBucketResult>`))
-	}))
+		_, _ = w.Write([]byte("<ListBucketResult><IsTruncated>false</IsTruncated>"))
+		for _, key := range keys {
+			if strings.HasPrefix(key, r.URL.Query().Get("prefix")) {
+				_, _ = w.Write([]byte("<Contents><Key>" + key + "</Key></Contents>"))
+			}
+		}
+		_, _ = w.Write([]byte("</ListBucketResult>"))
+	}
+}
+
+func TestS3IndexPath(t *testing.T) {
+	server := httptest.NewServer(listing("root.txt", "www/", "www/a.txt", "www/docs/b.txt", "www2/secret.txt"))
 	defer server.Close()
 
 	s, err := NewS3("bucket", "key", "secret", server.URL, "region")
@@ -52,14 +64,25 @@ func TestS3IndexSkipsFolderMarkers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var found []string
-	if _, _, err := s.IndexPath("", func(_ string, cleanedPath string) int64 {
-		found = append(found, cleanedPath)
-		return 0
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if len(found) != 1 || found[0] != "/docs/a.txt" {
-		t.Errorf("indexed %v", found)
+	everything := []string{"/root.txt", "/www/a.txt", "/www/docs/b.txt", "/www2/secret.txt"}
+	for dir, expected := range map[string][]string{
+		"www":      {"/a.txt", "/docs/b.txt"},
+		"./www":    {"/a.txt", "/docs/b.txt"},
+		"/www/":    {"/a.txt", "/docs/b.txt"},
+		"www/docs": {"/b.txt"},
+		".":        everything,
+		"/":        everything,
+		"":         everything,
+	} {
+		var found []string
+		if _, _, err := s.IndexPath(dir, func(_ string, cleanedPath string) int64 {
+			found = append(found, cleanedPath)
+			return 0
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(found, expected) {
+			t.Errorf("%q: indexed %v, want %v", dir, found, expected)
+		}
 	}
 }

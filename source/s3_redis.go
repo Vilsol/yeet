@@ -2,6 +2,7 @@ package source
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/patrickmn/go-cache"
@@ -99,7 +100,8 @@ func (s S3Redis) Get(path string, host []byte) (*buffer.ReplayBuffer, bool) {
 		s.CredentialCache.Set(string(host), s3Wrapper, cache.DefaultExpiration)
 	}
 
-	if s3Wrapper.Filter.Lookup(utils.UnsafeGetBytes(path)) {
+	// A folder is never a file, even if the filter has a false positive
+	if !strings.HasSuffix(path, "/") && s3Wrapper.Filter.Lookup(utils.UnsafeGetBytes(path)) {
 		return GetS3(s3Wrapper.S3Client, s3Wrapper.Bucket, path)
 	}
 

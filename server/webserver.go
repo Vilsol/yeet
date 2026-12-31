@@ -25,7 +25,7 @@ func Run(c cache.Cache) error {
 	if viper.GetString("404-fallback") != "" {
 		ws.Index404 = []byte("/" + viper.GetString("404-fallback"))
 	} else if viper.GetBool("404-index") {
-		ws.Index404 = []byte("/" + viper.GetString("index-file"))
+		ws.Index404 = []byte("/" + viper.GetString("index.file"))
 	}
 
 	if exclude := viper.GetString("404-exclude"); exclude != "" {

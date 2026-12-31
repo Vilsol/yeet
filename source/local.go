@@ -45,25 +45,11 @@ func (l Local) IndexPath(dir string, f IndexFunc) (int64, int64, error) {
 			return err
 		}
 
-		filePath := path
-
 		if info.IsDir() {
-			indexFile := viper.GetString("index.file")
-			if indexFile != "" {
-				joined := filepath.Join(path, indexFile)
-				_, err := os.Stat(joined)
-				if err != nil && !os.IsNotExist(err) {
-					return err
-				} else if err != nil {
-					return nil
-				}
-				filePath = joined
-			} else {
-				return nil
-			}
+			return nil
 		}
 
-		absPath, _ := filepath.Abs(filePath)
+		absPath, _ := filepath.Abs(path)
 		cleanedPath := cleanPath(path, dir)
 		totalSize += f(absPath, cleanedPath)
 		totalCount++

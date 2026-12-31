@@ -7,6 +7,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/yeet/cache"
 	"github.com/Vilsol/yeet/flat/yeet"
+	"github.com/Vilsol/yeet/server"
 	"github.com/Vilsol/yeet/source"
 	"github.com/Vilsol/yeet/utils"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -17,6 +18,7 @@ import (
 	"github.com/rs/zerolog"
 	cuckoo "github.com/seiflotfy/cuckoofilter"
 	"github.com/spf13/viper"
+	"github.com/valyala/fasthttp"
 	"io"
 	"os"
 	"testing"
@@ -29,13 +31,23 @@ func init() {
 	zerolog.SetGlobalLevel(zerolog.FatalLevel)
 }
 
+var indexFiles = map[string]string{
+	"site/index.html":       "root page",
+	"site/guide/index.html": "guide page",
+	"index.html":            "bucket page",
+}
+
 func BuildSample() []byte {
 	dir, _ := os.ReadDir("../docs/")
-	filterSize := utils.EstimateCuckooFilter(int64(len(dir)))
+	filterSize := utils.EstimateCuckooFilter(int64(len(dir) + len(indexFiles)))
 	filter := cuckoo.NewFilter(filterSize)
 
 	for _, entry := range dir {
 		filter.InsertUnique([]byte("/" + entry.Name()))
+	}
+
+	for name := range indexFiles {
+		filter.InsertUnique([]byte("/" + name))
 	}
 
 	builder := flatbuffers.NewBuilder(1024)
@@ -76,15 +88,22 @@ func UploadDocs() error {
 		return err
 	}
 
+	files := map[string][]byte{}
+	for name, content := range indexFiles {
+		files[name] = []byte(content)
+	}
 	for _, entry := range dir {
 		file, err := os.ReadFile("../docs/" + entry.Name())
 		if err != nil {
 			return err
 		}
+		files[entry.Name()] = file
+	}
 
+	for name, file := range files {
 		if _, err := s.S3Client.PutObject(context.Background(), &s3.PutObjectInput{
 			Bucket: aws.String("yeet"),
-			Key:    aws.String(entry.Name()),
+			Key:    aws.String(name),
 			Body:   bytes.NewReader(file),
 		}); err != nil {
 			return err
@@ -126,7 +145,7 @@ func TestS3(t *testing.T) {
 	testza.AssertNil(t, err)
 
 	dir, _ := os.ReadDir("../docs/")
-	testza.AssertEqual(t, int64(len(dir)), count)
+	testza.AssertEqual(t, int64(len(dir)+len(indexFiles)), count)
 	for _, entry := range dir {
 		file, _ := os.ReadFile("../docs/" + entry.Name())
 
@@ -139,6 +158,59 @@ func TestS3(t *testing.T) {
 		content, err := io.ReadAll(replayBuffer.View())
 		testza.AssertNil(t, err)
 		testza.AssertEqual(t, file, content)
+	}
+}
+
+func get(ws *server.Webserver, path string) (int, string) {
+	var ctx fasthttp.RequestCtx
+	ctx.Request.SetRequestURI(path)
+	ctx.Request.SetHost(host)
+	ws.HandleFastHTTP(&ctx)
+	return ctx.Response.StatusCode(), string(ctx.Response.Body())
+}
+
+func TestWebsite(t *testing.T) {
+	viper.Set("index.file", "index.html")
+	viper.Set("paths", []string{"./site"})
+	defer viper.Set("index.file", "")
+
+	redis, err := GetRedis()
+	testza.AssertNil(t, err)
+	hosts, err := cache.NewHashMapCache(redis, true)
+	testza.AssertNil(t, err)
+
+	bucket, err := source.NewS3("yeet", "minio", "minio123", "http://localhost:9000", "us-west-002")
+	testza.AssertNil(t, err)
+	indexed, err := cache.NewHashMapCache(bucket, false)
+	testza.AssertNil(t, err)
+	_, err = indexed.Index()
+	testza.AssertNil(t, err)
+
+	for _, test := range []struct {
+		name    string
+		cache   cache.Cache
+		path    string
+		status  int
+		content string
+	}{
+		{"s3", indexed, "/", 200, "root page"},
+		{"s3", indexed, "/guide", 200, "guide page"},
+		{"s3", indexed, "/guide/", 200, "guide page"},
+		{"s3", indexed, "/yeet.md", 404, ""},
+		{"s3-redis", hosts, "/", 200, "bucket page"},
+		{"s3-redis", hosts, "/site", 200, "root page"},
+		{"s3-redis", hosts, "/site/guide/", 200, "guide page"},
+		{"s3-redis", hosts, "/nope/", 404, ""},
+	} {
+		status, content := get(&server.Webserver{Cache: test.cache}, test.path)
+		if status != test.status || content != test.content {
+			t.Errorf("%s %s: got %d %q, want %d %q", test.name, test.path, status, content, test.status, test.content)
+		}
+	}
+
+	status, content := get(&server.Webserver{Cache: indexed, Index404: []byte("/index.html")}, "/some/page")
+	if status != 200 || content != "root page" {
+		t.Errorf("fallback: got %d %q", status, content)
 	}
 }
 
