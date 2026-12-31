@@ -1,6 +1,6 @@
 module github.com/Vilsol/yeet
 
-go 1.20
+go 1.27
 
 require (
 	github.com/MarvinJWendt/testza v0.5.2
