@@ -1,14 +1,16 @@
 package source
 
 import (
-	"github.com/Vilsol/yeet/utils"
-	"github.com/fsnotify/fsnotify"
-	"github.com/rs/zerolog/log"
-	"github.com/spf13/viper"
 	"mime"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/fsnotify/fsnotify"
+	"github.com/rs/zerolog/log"
+	"github.com/spf13/viper"
+
+	"github.com/Vilsol/yeet/buffer"
 )
 
 var _ Source = (*Local)(nil)
@@ -16,7 +18,7 @@ var _ Source = (*Local)(nil)
 type Local struct {
 }
 
-func (l Local) Get(path string, host []byte) (*utils.StreamHijacker, bool) {
+func (l Local) Get(path string, host []byte) (*buffer.ReplayBuffer, bool) {
 	file, err := os.OpenFile(path, os.O_RDONLY, 0664)
 	if err != nil {
 		log.Err(err).Msg("error reading file")
@@ -31,7 +33,7 @@ func (l Local) Get(path string, host []byte) (*utils.StreamHijacker, bool) {
 
 	fileType := mime.TypeByExtension(filepath.Ext(filepath.Base(path)))
 
-	return utils.NewStreamHijacker(int(stat.Size()), fileType, file), false
+	return buffer.NewReplayBuffer(int(stat.Size()), fileType, file), false
 }
 
 func (l Local) IndexPath(dir string, f IndexFunc) (int64, int64, error) {

@@ -78,7 +78,7 @@ func TestS3Redis(t *testing.T) {
 	for _, entry := range dir {
 		file, _ := os.ReadFile("../docs/" + entry.Name())
 
-		fileType, reader, size := c.Get([]byte("/"+entry.Name()), []byte(host))
+		fileType, reader, size, _ := c.Get([]byte("/"+entry.Name()), []byte(host))
 
 		testza.AssertEqual(t, "text/markdown; charset=utf-8", fileType)
 		testza.AssertNotNil(t, reader)
@@ -91,12 +91,12 @@ func TestS3Redis(t *testing.T) {
 		testza.AssertEqual(t, file, responseBody)
 	}
 
-	fileType, reader, size := c.Get([]byte("/does-not-exist.md"), []byte(host))
+	fileType, reader, size, _ := c.Get([]byte("/does-not-exist.md"), []byte(host))
 	testza.AssertEqual(t, "", fileType)
 	testza.AssertNil(t, reader)
 	testza.AssertEqual(t, 0, size)
 
-	fileType, reader, size = c.Get([]byte("/yeet.md"), []byte("does-not-exist"))
+	fileType, reader, size, _ = c.Get([]byte("/yeet.md"), []byte("does-not-exist"))
 	testza.AssertEqual(t, "", fileType)
 	testza.AssertNil(t, reader)
 	testza.AssertEqual(t, 0, size)
@@ -116,7 +116,7 @@ func BenchmarkS3Redis(b *testing.B) {
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			_, reader, _ := c.Get(path, hostBytes)
+			_, reader, _, _ := c.Get(path, hostBytes)
 			io.ReadAll(reader)
 			if r, ok := reader.(io.Closer); ok {
 				r.Close()

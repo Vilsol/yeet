@@ -2,14 +2,17 @@ package source
 
 import (
 	"context"
-	"github.com/Vilsol/yeet/flat/yeet"
-	"github.com/Vilsol/yeet/utils"
+	"time"
+
 	"github.com/patrickmn/go-cache"
 	"github.com/pkg/errors"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 	"github.com/seiflotfy/cuckoofilter"
-	"time"
+
+	"github.com/Vilsol/yeet/buffer"
+	"github.com/Vilsol/yeet/flat/yeet"
+	"github.com/Vilsol/yeet/utils"
 )
 
 const redisPrefix = "yeet:"
@@ -46,7 +49,7 @@ func NewS3Redis(network string, address string, username string, password string
 	}, nil
 }
 
-func (s S3Redis) Get(path string, host []byte) (*utils.StreamHijacker, bool) {
+func (s S3Redis) Get(path string, host []byte) (*buffer.ReplayBuffer, bool) {
 	var s3Wrapper *S3Wrapper
 
 	if host == nil {

@@ -2,14 +2,17 @@ package cache
 
 import (
 	"bytes"
-	"github.com/Vilsol/yeet/source"
-	"github.com/Vilsol/yeet/utils"
-	"github.com/pkg/errors"
-	"github.com/rs/zerolog/log"
-	"github.com/spf13/viper"
 	"io"
 	"path"
 	"time"
+
+	"github.com/pkg/errors"
+	"github.com/rs/zerolog/log"
+	"github.com/spf13/viper"
+
+	"github.com/Vilsol/yeet/buffer"
+	"github.com/Vilsol/yeet/source"
+	"github.com/Vilsol/yeet/utils"
 )
 
 func indexBase(c Cache) (int64, error) {
@@ -23,7 +26,7 @@ func indexBase(c Cache) (int64, error) {
 		}
 
 		// Host is not used when indexing is supported
-		c.Store(utils.UnsafeGetBytes(cleanedPath), nil, instance)
+		c.Store(cleanedPath, nil, instance)
 
 		if viper.GetBool("warmup") {
 			// Host is not used when indexing is supported
@@ -59,24 +62,33 @@ func index(source source.Source, f source.IndexFunc) (int64, error) {
 
 func load(c Cache) func(*commonInstance, []byte) (string, io.Reader, int, bool) {
 	return func(instance *commonInstance, host []byte) (string, io.Reader, int, bool) {
-		hijacker, failed := c.Source().Get(instance.Instance.AbsolutePath, host)
+		replayBuffer, failed := c.Source().Get(instance.Instance.AbsolutePath, host)
 
-		if hijacker == nil {
+		if replayBuffer == nil {
 			return "", nil, 0, failed
 		}
 
-		log.Debug().Msgf("Loaded file [%d][%s]: %s", hijacker.Size, hijacker.FileType(), instance.Instance.AbsolutePath)
-
-		hijacker.OnClose = func(h *utils.StreamHijacker) {
+		replayBuffer.SetOnDone(func(b *buffer.ReplayBuffer) {
 			instance.Instance.LoadTime = time.Now()
-			instance.Instance.Data = hijacker.Buffer
-			instance.Instance.ContentType = hijacker.FileType()
+			instance.Instance.Data = b.Buffer()
+			instance.Instance.ContentType = b.FileType()
 			instance.Get = func(cache *commonInstance, _ []byte) (string, io.Reader, int, bool) {
 				return cache.Instance.ContentType, bytes.NewReader(cache.Instance.Data), len(cache.Instance.Data), false
 			}
+		})
+
+		instance.Get = func(cache *commonInstance, _ []byte) (string, io.Reader, int, bool) {
+			return replayBuffer.FileType(), replayBuffer.View(), replayBuffer.Size(), false
 		}
 
-		return hijacker.FileType(), hijacker, hijacker.Size, false
+		go func() {
+			// Can ignore, as this will be handled by downstream
+			_ = replayBuffer.Process()
+		}()
+
+		log.Debug().Msgf("Loaded file [%d][%s]: %s", replayBuffer.Size(), replayBuffer.FileType(), instance.Instance.AbsolutePath)
+
+		return replayBuffer.FileType(), replayBuffer.View(), replayBuffer.Size(), false
 	}
 }
 

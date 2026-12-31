@@ -1,13 +1,14 @@
 package source
 
 import (
-	"github.com/Vilsol/yeet/utils"
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/aws/credentials"
 	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/aws/aws-sdk-go/service/s3"
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
+
+	"github.com/Vilsol/yeet/buffer"
 )
 
 var _ Source = (*S3)(nil)
@@ -39,7 +40,7 @@ func NewS3(bucket string, key string, secret string, endpoint string, region str
 	}, nil
 }
 
-func (s S3) Get(path string, _ []byte) (*utils.StreamHijacker, bool) {
+func (s S3) Get(path string, _ []byte) (*buffer.ReplayBuffer, bool) {
 	return GetS3(s.S3Client, s.Bucket, path)
 }
 

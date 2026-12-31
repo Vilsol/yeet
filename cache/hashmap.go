@@ -1,27 +1,27 @@
 package cache
 
 import (
-	"github.com/Vilsol/yeet/source"
-	"github.com/Vilsol/yeet/utils"
+	"io"
+
 	"github.com/cornelk/hashmap"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/viper"
-	"io"
+
+	"github.com/Vilsol/yeet/source"
+	"github.com/Vilsol/yeet/utils"
 )
 
 var _ Cache = (*HashMapCache)(nil)
 
 type HashMapCache struct {
-	data   *hashmap.HashMap
+	data   *hashmap.Map[string, *commonInstance]
 	source source.Source
 	hosts  bool
 }
 
 func NewHashMapCache(source source.Source, hosts bool) (*HashMapCache, error) {
-	data := &hashmap.HashMap{}
-
 	c := &HashMapCache{
-		data:   data,
+		data:   hashmap.New[string, *commonInstance](),
 		source: source,
 		hosts:  hosts,
 	}
@@ -67,11 +67,11 @@ func (c *HashMapCache) Index() (int64, error) {
 
 					log.Trace().Msgf("Added to cache: %s", event.CleanPath)
 				case source.WatchModify:
-					instance, ok := c.data.GetStringKey(event.CleanPath)
+					instance, ok := c.data.Get(event.CleanPath)
 					if ok {
-						instance.(*commonInstance).Get = load(c)
-						instance.(*commonInstance).Instance.Data = nil
-						instance.(*commonInstance).Instance.ContentType = ""
+						instance.Get = load(c)
+						instance.Instance.Data = nil
+						instance.Instance.ContentType = ""
 						log.Trace().Msgf("Evicted from cache: %s", event.CleanPath)
 					}
 				}
@@ -82,22 +82,22 @@ func (c *HashMapCache) Index() (int64, error) {
 	return totalCount, err
 }
 
-func (c *HashMapCache) Store(path []byte, host []byte, instance *commonInstance) {
+func (c *HashMapCache) Store(path string, host []byte, instance *commonInstance) {
 	if !c.hosts {
 		c.data.Set(path, instance)
 	} else {
-		c.data.Set(append(host, path...), instance)
+		c.data.Set(string(host)+path, instance)
 	}
 }
 
 func (c *HashMapCache) Get(path []byte, host []byte) (string, io.Reader, int, bool) {
 	if !c.hosts {
-		if instance, ok := c.data.Get(path); ok {
-			return instance.(*commonInstance).Get(instance.(*commonInstance), nil)
+		if instance, ok := c.data.Get(utils.ByteSliceToString(path)); ok {
+			return instance.Get(instance, nil)
 		}
 	} else {
 		key := append(host, path...)
-		instance, ok := c.data.Get(key)
+		instance, ok := c.data.Get(utils.ByteSliceToString(key))
 		if !ok {
 			pathStr := utils.ByteSliceToString(path)
 			instance = &commonInstance{
@@ -107,11 +107,11 @@ func (c *HashMapCache) Get(path []byte, host []byte) (string, io.Reader, int, bo
 				},
 				Get: load(c),
 			}
-			c.data.Set(key, instance)
+			c.data.Set(utils.ByteSliceToString(key), instance)
 		}
 
 		if instance != nil {
-			return instance.(*commonInstance).Get(instance.(*commonInstance), host)
+			return instance.Get(instance, host)
 		}
 	}
 
@@ -125,12 +125,13 @@ func (c *HashMapCache) Source() source.Source {
 func (c *HashMapCache) Iter() <-chan KeyValue {
 	ch := make(chan KeyValue)
 	go func(c *HashMapCache, ch chan KeyValue) {
-		for keyVal := range c.data.Iter() {
+		c.data.Range(func(k string, v *commonInstance) bool {
 			ch <- KeyValue{
-				Key:   keyVal.Key.(string),
-				Value: keyVal.Value.(*commonInstance),
+				Key:   k,
+				Value: v,
 			}
-		}
+			return true
+		})
 		close(ch)
 	}(c, ch)
 	return ch

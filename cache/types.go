@@ -1,9 +1,10 @@
 package cache
 
 import (
-	"github.com/Vilsol/yeet/source"
 	"io"
 	"time"
+
+	"github.com/Vilsol/yeet/source"
 )
 
 type CachedInstance struct {
@@ -29,5 +30,5 @@ type Cache interface {
 	Get(path []byte, host []byte) (string, io.Reader, int, bool)
 	Source() source.Source
 	Iter() <-chan KeyValue
-	Store(path []byte, host []byte, instance *commonInstance)
+	Store(path string, host []byte, instance *commonInstance)
 }

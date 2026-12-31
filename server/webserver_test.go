@@ -1,11 +1,6 @@
 package server
 
 import (
-	"github.com/Vilsol/yeet/cache"
-	"github.com/Vilsol/yeet/source"
-	"github.com/rs/zerolog"
-	"github.com/spf13/viper"
-	"github.com/valyala/fasthttp"
 	"io"
 	"net"
 	"runtime"
@@ -13,6 +8,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/spf13/viper"
+	"github.com/valyala/fasthttp"
+
+	"github.com/Vilsol/yeet/cache"
+	"github.com/Vilsol/yeet/source"
 )
 
 const getRequest = "GET /webserver_test.go HTTP/1.1\r\nHost: google.com\r\n\r\n"

@@ -1,17 +1,20 @@
 package server
 
 import (
-	"github.com/Vilsol/yeet/cache"
-	"github.com/pkg/errors"
-	"github.com/rs/zerolog/log"
-	"github.com/spf13/viper"
-	"github.com/valyala/fasthttp"
-	"github.com/valyala/fasthttp/fasthttpadaptor"
 	"net"
 	"net/http/httputil"
 	"net/url"
 	"regexp"
 	"strconv"
+
+	"github.com/pkg/errors"
+	"github.com/rs/zerolog/log"
+	"github.com/savsgio/atreugo/v11"
+	"github.com/spf13/viper"
+	"github.com/valyala/fasthttp"
+	"github.com/valyala/fasthttp/fasthttpadaptor"
+
+	"github.com/Vilsol/yeet/cache"
 	"time"
 )
 
@@ -66,7 +69,17 @@ func Run(c cache.Cache) error {
 	}
 
 	log.Info().Msgf("Starting webserver on %s", address)
-	return fasthttp.Serve(ln, handler)
+
+	server := atreugo.New(atreugo.Config{
+		Addr: address,
+	})
+
+	server.GET("/{path:*}", func(ctx *atreugo.RequestCtx) error {
+		handler(ctx.RequestCtx)
+		return nil
+	})
+
+	return server.Serve(ln)
 }
 
 type Webserver struct {
