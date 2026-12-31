@@ -1,7 +1,9 @@
 package source
 
 import (
+	"fmt"
 	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,7 +40,10 @@ func (l Local) Get(path string, host []byte) (*buffer.ReplayBuffer, bool) {
 
 	fileType := mime.TypeByExtension(filepath.Ext(filepath.Base(path)))
 
-	return buffer.NewReplayBuffer(int(stat.Size()), fileType, file), false
+	replayBuffer := buffer.NewReplayBuffer(int(stat.Size()), fileType, file)
+	replayBuffer.ETag = fmt.Sprintf(`"%x-%x"`, stat.ModTime().UnixNano(), stat.Size())
+	replayBuffer.LastModified = stat.ModTime().UTC().Format(http.TimeFormat)
+	return replayBuffer, false
 }
 
 func (l Local) IndexPath(dir string, f IndexFunc) (int64, int64, error) {

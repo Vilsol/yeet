@@ -11,6 +11,15 @@ CLI Usage: [Docs](./docs/yeet.md)
 * Redis-backed S3 support
 * Cuckoo filter for Redis-S3
 * File watching (local only)
+* Browser caching and range requests
+
+## Behaviour
+
+* Folders serve their index file (`--index-file`), so `/docs` and `/docs/` both serve `/docs/index.html`.
+* `--paths .` serves the whole folder or bucket.
+* Files are sent with `ETag`, `Last-Modified` and `Cache-Control: no-cache`. Browsers keep them, but check for changes every time.
+  Behind a CDN this also makes the CDN check every time. Use `--cache-control` to change the header, or `--cache-control ""` to not send it.
+  An S3 object's own `Cache-Control` always wins, except when it is served as the 404 fallback.
 
 ## Docker
 

@@ -16,7 +16,17 @@ var ErrTooLong = errors.New("upstream is longer than expected")
 
 var _ io.Reader = (*ReplayBufferView)(nil)
 
+// Meta holds response headers that come from the upstream, empty if unknown
+type Meta struct {
+	ETag         string
+	LastModified string
+	CacheControl string
+}
+
 type ReplayBuffer struct {
+	// Meta may only be changed before the buffer is shared
+	Meta
+
 	upstream io.ReadCloser
 	buffer   []byte
 	allowed  int
@@ -110,6 +120,21 @@ func (r *ReplayBuffer) View() io.Reader {
 	}
 }
 
+// ViewRange is a view of a part of the content, which must be within the size
+func (r *ReplayBuffer) ViewRange(start int, length int) io.Reader {
+	r.lock.RLock()
+	defer r.lock.RUnlock()
+
+	if r.done && r.err == nil {
+		return bytes.NewReader(r.buffer[start : start+length])
+	}
+
+	return io.LimitReader(&ReplayBufferView{
+		ReplayBuffer: r,
+		offset:       start,
+	}, int64(length))
+}
+
 func (r *ReplayBuffer) FileType() string {
 	for {
 		r.lock.RLock()
@@ -131,7 +156,10 @@ func (r *ReplayBufferView) Read(p []byte) (int, error) {
 
 	for {
 		r.lock.RLock()
-		n := copy(p, r.buffer[r.offset:r.allowed])
+		n := 0
+		if r.offset < r.allowed {
+			n = copy(p, r.buffer[r.offset:r.allowed])
+		}
 		done, err, waiter := r.done, r.err, r.wait
 		r.lock.RUnlock()
 

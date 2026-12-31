@@ -212,3 +212,38 @@ func TestReplayBufferDetectsTypeFromSmallChunks(t *testing.T) {
 
 	testza.AssertEqual(t, "text/html; charset=utf-8", buffer.FileType())
 }
+
+func TestReplayBufferRange(t *testing.T) {
+	reset := errors.New("connection reset")
+	chunks := func() [][]byte {
+		return [][]byte{[]byte("012"), []byte("345"), []byte("6789")}
+	}
+
+	buffer := NewReplayBuffer(10, "text/plain", &ChunkedStream{chunks: chunks(), err: io.EOF})
+	early := map[string]io.Reader{"234": buffer.ViewRange(2, 3), "789": buffer.ViewRange(7, 3)}
+
+	// Waits for bytes that have not been downloaded yet
+	waiting := make(chan string)
+	go func() {
+		all, _ := io.ReadAll(buffer.ViewRange(8, 2))
+		waiting <- string(all)
+	}()
+	time.Sleep(10 * time.Millisecond)
+
+	testza.AssertNoError(t, buffer.Process())
+	testza.AssertEqual(t, "89", <-waiting)
+	early["0123456789"] = buffer.ViewRange(0, 10)
+	early["5"] = buffer.ViewRange(5, 1)
+	for expected, view := range early {
+		all, err := io.ReadAll(view)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, expected, string(all))
+	}
+
+	broken := NewReplayBuffer(20, "text/plain", &ChunkedStream{chunks: chunks(), err: reset})
+	view := broken.ViewRange(15, 5)
+	_ = broken.Process()
+	if all, err := io.ReadAll(view); len(all) != 0 || !errors.Is(err, reset) {
+		t.Errorf("got %q, %v", all, err)
+	}
+}

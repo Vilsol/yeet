@@ -71,11 +71,11 @@ func newTestCache(t *testing.T, src source.Source, hosts bool) *HashMapCache {
 }
 
 func read(c *HashMapCache, path string, host string) (string, error) {
-	_, reader, _, _ := c.Get([]byte(path), []byte(host))
-	if reader == nil {
+	file, _ := c.Get([]byte(path), []byte(host))
+	if file == nil {
 		return "", errors.New("no file")
 	}
-	all, err := io.ReadAll(reader)
+	all, err := io.ReadAll(file.View())
 	return string(all), err
 }
 
@@ -153,11 +153,12 @@ func TestReplaceDuringDownload(t *testing.T) {
 	}}
 	c := newTestCache(t, src, false)
 
-	_, old, _, _ := c.Get([]byte("/a"), nil)
+	old, _ := c.Get([]byte("/a"), nil)
+	oldView := old.View()
 	c.expire(time.Now().Add(time.Minute))
 	close(release)
 
-	if got, err := io.ReadAll(old); string(got) != "old" || err != nil {
+	if got, err := io.ReadAll(oldView); string(got) != "old" || err != nil {
 		t.Errorf("running request: got %q, %v", got, err)
 	}
 	if got, err := read(c, "/a", ""); got != "new" || err != nil {
@@ -175,8 +176,8 @@ func TestReusedRequestMemory(t *testing.T) {
 		ln := fasthttputil.NewInmemoryListener()
 		go func() {
 			_ = fasthttp.Serve(ln, func(ctx *fasthttp.RequestCtx) {
-				_, reader, size, _ := c.Get(ctx.Path(), ctx.Host())
-				ctx.SetBodyStream(reader, size)
+				file, _ := c.Get(ctx.Path(), ctx.Host())
+				ctx.SetBodyStream(file.View(), file.Size())
 			})
 		}()
 

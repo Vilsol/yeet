@@ -2,7 +2,6 @@ package cache
 
 import (
 	"bytes"
-	"io"
 	"strings"
 	"time"
 
@@ -104,10 +103,10 @@ func (c *HashMapCache) Store(path string, host []byte, instance *commonInstance)
 	}
 }
 
-func (c *HashMapCache) Get(path []byte, host []byte) (string, io.Reader, int, bool) {
-	fileType, reader, size, failed := c.get(path, host)
-	if reader != nil || failed || c.indexFile == "" {
-		return fileType, reader, size, failed
+func (c *HashMapCache) Get(path []byte, host []byte) (*buffer.ReplayBuffer, bool) {
+	file, failed := c.get(path, host)
+	if file != nil || failed || c.indexFile == "" {
+		return file, failed
 	}
 
 	index := make([]byte, 0, len(path)+1+len(c.indexFile))
@@ -117,7 +116,7 @@ func (c *HashMapCache) Get(path []byte, host []byte) (string, io.Reader, int, bo
 	return c.get(index, host)
 }
 
-func (c *HashMapCache) get(path []byte, host []byte) (string, io.Reader, int, bool) {
+func (c *HashMapCache) get(path []byte, host []byte) (*buffer.ReplayBuffer, bool) {
 	key := path
 	if c.hosts {
 		key = append(host, path...)
@@ -125,19 +124,15 @@ func (c *HashMapCache) get(path []byte, host []byte) (string, io.Reader, int, bo
 
 	if instance, ok := c.data.Get(utils.ByteSliceToString(key)); ok {
 		if current := instance.current.Load(); current != nil {
-			return current.FileType(), current.View(), current.Size(), false
+			return current.ReplayBuffer, false
 		}
 	} else if !c.hosts {
-		return "", nil, 0, false
+		return nil, false
 	}
 
 	// Path and host are reused by fasthttp after the request, so anything kept must be a copy
 	result := c.load(string(key), string(path), host)
-	if result.buffer == nil {
-		return "", nil, 0, result.failed
-	}
-
-	return result.buffer.FileType(), result.buffer.View(), result.buffer.Size(), false
+	return result.buffer, result.failed
 }
 
 // load starts a download, or joins the one that is already being started

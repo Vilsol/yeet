@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"mime"
+	"net/http"
 	"path/filepath"
 	"strings"
 
@@ -42,5 +43,11 @@ func GetS3(client *s3.Client, bucket string, path string) (*buffer.ReplayBuffer,
 
 	fileType := mime.TypeByExtension(filepath.Ext(filepath.Base(path)))
 
-	return buffer.NewReplayBuffer(int(*object.ContentLength), fileType, object.Body), false
+	replayBuffer := buffer.NewReplayBuffer(int(*object.ContentLength), fileType, object.Body)
+	replayBuffer.ETag = aws.ToString(object.ETag)
+	replayBuffer.CacheControl = aws.ToString(object.CacheControl)
+	if object.LastModified != nil {
+		replayBuffer.LastModified = object.LastModified.UTC().Format(http.TimeFormat)
+	}
+	return replayBuffer, false
 }

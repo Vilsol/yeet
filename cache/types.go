@@ -1,7 +1,6 @@
 package cache
 
 import (
-	"io"
 	"sync/atomic"
 	"time"
 
@@ -31,7 +30,7 @@ type KeyValue struct {
 
 type Cache interface {
 	Index() (int64, error)
-	Get(path []byte, host []byte) (string, io.Reader, int, bool)
+	Get(path []byte, host []byte) (*buffer.ReplayBuffer, bool)
 	Source() source.Source
 	Iter() <-chan KeyValue
 	Store(path string, host []byte, instance *commonInstance)

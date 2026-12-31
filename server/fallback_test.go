@@ -27,9 +27,9 @@ func TestFallbackExclude(t *testing.T) {
 		cacheControl string
 	}{
 		"/webserver_test.go":   {200, ""},
-		"/some/page":           {200, ""},
+		"/some/page":           {200, "no-cache"},
 		"/_app/entry/start.js": {404, "no-store"},
-		"/other/_app/start.js": {200, ""},
+		"/other/_app/start.js": {200, "no-cache"},
 	} {
 		var ctx fasthttp.RequestCtx
 		ctx.Request.SetRequestURI(path)

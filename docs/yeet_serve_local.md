@@ -20,6 +20,7 @@ yeet serve local [flags]
       --404-index[=true|false]     Redirect any 404 to the index file
       --bot-agents string          Bot User-Agent header regex (default "bot|crawl|spider|external|meta|scrap|archive|discourse")
       --bot-proxy string           Bot proxy URL
+      --cache-control string       Cache-Control header for served files, empty to not send one (default "no-cache")
       --expiry[=true|false]        Use cache expiry
       --expiry-interval duration   Interval between cache GC's (default 10m0s)
       --expiry-time duration       Lifetime of a cache entry (default 1h0m0s)

@@ -26,12 +26,12 @@ func indexBase(c Cache) (int64, error) {
 
 		if viper.GetBool("warmup") {
 			// Host is not used when indexing is supported
-			_, reader, _, _ := c.Get([]byte(cleanedPath), nil)
-			if reader == nil {
+			file, _ := c.Get([]byte(cleanedPath), nil)
+			if file == nil {
 				return 0
 			}
 
-			size, err := io.Copy(io.Discard, reader)
+			size, err := io.Copy(io.Discard, file.View())
 			if err != nil {
 				log.Err(err).Msgf("failed to warm up: %s", cleanedPath)
 			}

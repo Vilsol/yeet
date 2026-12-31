@@ -19,7 +19,8 @@ import (
 
 func Run(c cache.Cache) error {
 	ws := &Webserver{
-		Cache: c,
+		Cache:        c,
+		CacheControl: viper.GetString("cache-control"),
 	}
 
 	if viper.GetString("404-fallback") != "" {
@@ -75,15 +76,21 @@ type Webserver struct {
 	Cache    cache.Cache
 	Index404 []byte
 
+	// CacheControl is the header for files that do not bring their own
+	CacheControl string
+
 	// Exclude404 matches paths that never get the fallback
 	Exclude404 *regexp.Regexp
 }
 
 func (h *Webserver) HandleFastHTTP(ctx *fasthttp.RequestCtx) {
-	fileType, stream, size, failed := h.Cache.Get(ctx.Path(), ctx.Host())
-	if stream != nil {
-		ctx.SetContentType(fileType)
-		ctx.SetBodyStream(stream, size)
+	file, failed := h.Cache.Get(ctx.Path(), ctx.Host())
+	if file != nil {
+		cacheControl := file.CacheControl
+		if cacheControl == "" {
+			cacheControl = h.CacheControl
+		}
+		serveFile(ctx, file, cacheControl)
 		return
 	}
 
@@ -100,10 +107,10 @@ func (h *Webserver) HandleFastHTTP(ctx *fasthttp.RequestCtx) {
 	}
 
 	if h.Index404 != nil {
-		fileType, stream, size, failed := h.Cache.Get(h.Index404, ctx.Host())
-		if stream != nil {
-			ctx.SetContentType(fileType)
-			ctx.SetBodyStream(stream, size)
+		file, failed := h.Cache.Get(h.Index404, ctx.Host())
+		if file != nil {
+			// The real file may exist later, so the fallback must not stick
+			serveFile(ctx, file, "no-cache")
 			return
 		} else if failed {
 			ctx.SetStatusCode(500)

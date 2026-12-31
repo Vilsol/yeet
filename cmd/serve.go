@@ -34,6 +34,8 @@ func init() {
 	ServeCMD.PersistentFlags().String("404-fallback", "", "Redirect any 404 to the provided fallback file")
 	ServeCMD.PersistentFlags().String("404-exclude", "", "Regex of paths that always return a 404 instead of the fallback or index file")
 
+	ServeCMD.PersistentFlags().String("cache-control", "no-cache", "Cache-Control header for served files, empty to not send one")
+
 	_ = viper.BindPFlag("paths", ServeCMD.PersistentFlags().Lookup("paths"))
 	_ = viper.BindPFlag("watch", ServeCMD.PersistentFlags().Lookup("watch"))
 
@@ -57,6 +59,8 @@ func init() {
 	_ = viper.BindPFlag("404-index", ServeCMD.PersistentFlags().Lookup("404-index"))
 	_ = viper.BindPFlag("404-fallback", ServeCMD.PersistentFlags().Lookup("404-fallback"))
 	_ = viper.BindPFlag("404-exclude", ServeCMD.PersistentFlags().Lookup("404-exclude"))
+
+	_ = viper.BindPFlag("cache-control", ServeCMD.PersistentFlags().Lookup("cache-control"))
 
 	RootCMD.AddCommand(ServeCMD)
 }

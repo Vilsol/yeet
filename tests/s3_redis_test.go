@@ -21,6 +21,7 @@ import (
 	"github.com/valyala/fasthttp"
 	"io"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -106,6 +107,8 @@ func UploadDocs() error {
 			Bucket: aws.String("yeet"),
 			Key:    aws.String(name),
 			Body:   bytes.NewReader(file),
+
+			CacheControl: aws.String("max-age=60"),
 		}); err != nil {
 			return err
 		}
@@ -209,6 +212,12 @@ func TestWebsite(t *testing.T) {
 		}
 	}
 
+	// Values that came with the object
+	var ctx fasthttp.RequestCtx
+	ctx.Request.SetRequestURI("/")
+	(&server.Webserver{Cache: indexed, CacheControl: "no-cache"}).HandleFastHTTP(&ctx)
+	testza.AssertEqual(t, "max-age=60", string(ctx.Response.Header.Peek("Cache-Control")))
+
 	// Deleted after it was indexed
 	_, err = bucket.S3Client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
 		Bucket: aws.String("yeet"),
@@ -254,27 +263,27 @@ func TestS3Redis(t *testing.T) {
 	for _, entry := range dir {
 		file, _ := os.ReadFile("../docs/" + entry.Name())
 
-		fileType, reader, size, _ := c.Get([]byte("/"+entry.Name()), []byte(host))
+		cached, _ := c.Get([]byte("/"+entry.Name()), []byte(host))
+		if cached == nil {
+			t.Fatalf("%s: not found", entry.Name())
+		}
 
-		testza.AssertEqual(t, "text/markdown; charset=utf-8", fileType)
-		testza.AssertNotNil(t, reader)
-		testza.AssertEqual(t, len(file), size)
+		testza.AssertEqual(t, "text/markdown; charset=utf-8", cached.FileType())
+		testza.AssertEqual(t, len(file), cached.Size())
+		testza.AssertTrue(t, strings.HasPrefix(cached.ETag, "\""))
+		testza.AssertTrue(t, strings.HasSuffix(cached.LastModified, " GMT"))
 
-		responseBody, err := io.ReadAll(reader)
+		responseBody, err := io.ReadAll(cached.View())
 
 		testza.AssertNil(t, err)
 		testza.AssertEqual(t, file, responseBody)
 	}
 
-	fileType, reader, size, _ := c.Get([]byte("/does-not-exist.md"), []byte(host))
-	testza.AssertEqual(t, "", fileType)
-	testza.AssertNil(t, reader)
-	testza.AssertEqual(t, 0, size)
+	cached, failed := c.Get([]byte("/does-not-exist.md"), []byte(host))
+	testza.AssertTrue(t, cached == nil && !failed)
 
-	fileType, reader, size, _ = c.Get([]byte("/yeet.md"), []byte("does-not-exist"))
-	testza.AssertEqual(t, "", fileType)
-	testza.AssertNil(t, reader)
-	testza.AssertEqual(t, 0, size)
+	cached, failed = c.Get([]byte("/yeet.md"), []byte("does-not-exist"))
+	testza.AssertTrue(t, cached == nil && !failed)
 }
 
 // fasthttp reuses the memory behind the host for later requests
@@ -313,11 +322,8 @@ func BenchmarkS3Redis(b *testing.B) {
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			_, reader, _, _ := c.Get(path, hostBytes)
-			io.ReadAll(reader)
-			if r, ok := reader.(io.Closer); ok {
-				r.Close()
-			}
+			cached, _ := c.Get(path, hostBytes)
+			io.ReadAll(cached.View())
 		}
 	})
 }
