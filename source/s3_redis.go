@@ -10,6 +10,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 	"github.com/seiflotfy/cuckoofilter"
+	"github.com/spf13/viper"
 
 	"github.com/Vilsol/yeet/buffer"
 	"github.com/Vilsol/yeet/flat/yeet"
@@ -23,6 +24,7 @@ var _ Source = (*S3Redis)(nil)
 type S3Redis struct {
 	RedisClient     *redis.Client
 	CredentialCache *cache.Cache
+	HiddenFiles     bool
 }
 
 type S3Wrapper struct {
@@ -47,6 +49,7 @@ func NewS3Redis(network string, address string, username string, password string
 	return &S3Redis{
 		RedisClient:     rdb,
 		CredentialCache: cache.New(time.Second*10, time.Minute),
+		HiddenFiles:     viper.GetBool("hidden-files"),
 	}, nil
 }
 
@@ -55,6 +58,10 @@ func (s S3Redis) Get(path string, host []byte) (*buffer.ReplayBuffer, bool) {
 
 	if host == nil {
 		return nil, true
+	}
+
+	if !s.HiddenFiles && hidden(path) {
+		return nil, false
 	}
 
 	if instance, ok := s.CredentialCache.Get(utils.ByteSliceToString(host)); ok {

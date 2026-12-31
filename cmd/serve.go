@@ -22,6 +22,7 @@ func init() {
 	ServeCMD.PersistentFlags().String("index-file", "index.html", "The directory default index file")
 
 	ServeCMD.PersistentFlags().StringSliceP("paths", "p", []string{"./www"}, "Paths to serve on the webserver")
+	ServeCMD.PersistentFlags().Bool("hidden-files", false, "Serve files and folders that start with a dot, /.well-known/ is always served")
 	ServeCMD.PersistentFlags().BoolP("watch", "w", false, "Watch filesystem for changes")
 
 	ServeCMD.PersistentFlags().String("tls-cert", "", "TLS Certificate file path")
@@ -37,6 +38,7 @@ func init() {
 	ServeCMD.PersistentFlags().String("cache-control", "no-cache", "Cache-Control header for served files, empty to not send one")
 
 	_ = viper.BindPFlag("paths", ServeCMD.PersistentFlags().Lookup("paths"))
+	_ = viper.BindPFlag("hidden-files", ServeCMD.PersistentFlags().Lookup("hidden-files"))
 	_ = viper.BindPFlag("watch", ServeCMD.PersistentFlags().Lookup("watch"))
 
 	_ = viper.BindPFlag("host", ServeCMD.PersistentFlags().Lookup("host"))

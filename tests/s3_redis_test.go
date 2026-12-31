@@ -37,19 +37,27 @@ var indexFiles = map[string]string{
 	"site/guide/index.html": "guide page",
 	"site/deleted.txt":      "deleted later",
 	"index.html":            "bucket page",
+	".well-known/a":         "well known",
+}
+
+var hiddenFiles = map[string]string{
+	".env":      "secret",
+	"site/.env": "secret",
 }
 
 func BuildSample() []byte {
 	dir, _ := os.ReadDir("../docs/")
-	filterSize := utils.EstimateCuckooFilter(int64(len(dir) + len(indexFiles)))
+	filterSize := utils.EstimateCuckooFilter(int64(len(dir) + len(indexFiles) + len(hiddenFiles)))
 	filter := cuckoo.NewFilter(filterSize)
 
 	for _, entry := range dir {
 		filter.InsertUnique([]byte("/" + entry.Name()))
 	}
 
-	for name := range indexFiles {
-		filter.InsertUnique([]byte("/" + name))
+	for _, names := range []map[string]string{indexFiles, hiddenFiles} {
+		for name := range names {
+			filter.InsertUnique([]byte("/" + name))
+		}
 	}
 
 	builder := flatbuffers.NewBuilder(1024)
@@ -91,8 +99,10 @@ func UploadDocs() error {
 	}
 
 	files := map[string][]byte{}
-	for name, content := range indexFiles {
-		files[name] = []byte(content)
+	for _, contents := range []map[string]string{indexFiles, hiddenFiles} {
+		for name, content := range contents {
+			files[name] = []byte(content)
+		}
 	}
 	for _, entry := range dir {
 		file, err := os.ReadFile("../docs/" + entry.Name())
@@ -201,6 +211,10 @@ func TestWebsite(t *testing.T) {
 		{"s3", indexed, "/guide", 200, "guide page"},
 		{"s3", indexed, "/guide/", 200, "guide page"},
 		{"s3", indexed, "/yeet.md", 404, ""},
+		{"s3", indexed, "/.env", 404, ""},
+		{"s3-redis", hosts, "/.env", 404, ""},
+		{"s3-redis", hosts, "/site/.env", 404, ""},
+		{"s3-redis", hosts, "/.well-known/a", 200, "well known"},
 		{"s3-redis", hosts, "/", 200, "bucket page"},
 		{"s3-redis", hosts, "/site", 200, "root page"},
 		{"s3-redis", hosts, "/site/guide/", 200, "guide page"},

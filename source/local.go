@@ -49,18 +49,29 @@ func (l Local) Get(path string, host []byte) (*buffer.ReplayBuffer, bool) {
 func (l Local) IndexPath(dir string, f IndexFunc) (int64, int64, error) {
 	totalSize := int64(0)
 	totalCount := int64(0)
+	hiddenFiles := viper.GetBool("hidden-files")
 
 	if err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
 
+		cleanedPath := cleanPath(path, dir)
+		// The served folder may be hidden itself
+		skip := !hiddenFiles && path != dir && hidden(cleanedPath)
+
 		if info.IsDir() {
+			if skip {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		if skip {
 			return nil
 		}
 
 		absPath, _ := filepath.Abs(path)
-		cleanedPath := cleanPath(path, dir)
 		totalSize += f(absPath, cleanedPath)
 		totalCount++
 
@@ -85,6 +96,8 @@ func (l Local) Watch() (<-chan WatchEvent, error) {
 		events:  make(chan WatchEvent),
 		paths:   viper.GetStringSlice("paths"),
 		folders: make(map[string]struct{}),
+
+		hiddenFiles: viper.GetBool("hidden-files"),
 	}
 
 	for _, dirPath := range w.paths {
@@ -106,6 +119,8 @@ type localWatcher struct {
 	paths  []string
 	// Only used by run once it has started
 	folders map[string]struct{}
+
+	hiddenFiles bool
 }
 
 func (w *localWatcher) run() {
@@ -150,6 +165,13 @@ func (w *localWatcher) handle(event fsnotify.Event) {
 // the watch is active, so those found in a new folder are reported here.
 func (w *localWatcher) addFolder(dir string, report bool) error {
 	return filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && w.isHidden(path) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
 		if err == nil && (entry.IsDir() || path == dir) {
 			if err = w.Add(path); err == nil {
 				w.folders[path] = struct{}{}
@@ -180,17 +202,41 @@ func (w *localWatcher) removeFolder(dir string) {
 	}
 }
 
-func (w *localWatcher) send(name string, op WatchOp) {
+// clean returns the URL path of a file, and an empty string if it is in none of the watched paths
+func (w *localWatcher) clean(name string) string {
 	clean := ""
 	for _, dirPath := range w.paths {
 		rel, err := filepath.Rel(dirPath, name)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			clean = "/" + filepath.ToSlash(rel)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+
+		if rel == "." {
+			return "/"
+		}
+
+		// A file can be visible through one path and hidden through another
+		candidate := "/" + filepath.ToSlash(rel)
+		if clean == "" || w.hiddenFiles || !hidden(candidate) {
+			clean = candidate
 		}
 	}
 
+	return clean
+}
+
+func (w *localWatcher) isHidden(name string) bool {
+	return !w.hiddenFiles && hidden(w.clean(name))
+}
+
+func (w *localWatcher) send(name string, op WatchOp) {
+	clean := w.clean(name)
 	if clean == "" {
 		log.Warn().Msgf("Received update about an unknown path: %s", name)
+		return
+	}
+
+	if w.isHidden(name) {
 		return
 	}
 

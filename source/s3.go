@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
+	"github.com/spf13/viper"
 
 	"github.com/Vilsol/yeet/buffer"
 )
@@ -71,6 +72,8 @@ func (s S3) IndexPath(dirPath string, f IndexFunc) (int64, int64, error) {
 		prefix += "/"
 	}
 
+	hiddenFiles := viper.GetBool("hidden-files")
+
 	paginator := s3.NewListObjectsV2Paginator(s.S3Client, &s3.ListObjectsV2Input{
 		Bucket: aws.String(s.Bucket),
 		Prefix: aws.String(prefix),
@@ -89,6 +92,10 @@ func (s S3) IndexPath(dirPath string, f IndexFunc) (int64, int64, error) {
 			}
 
 			cleanedPath := cleanPath(*object.Key, prefix)
+			if !hiddenFiles && hidden(cleanedPath) {
+				continue
+			}
+
 			totalSize += f(*object.Key, cleanedPath)
 			totalCount++
 

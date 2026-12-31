@@ -56,7 +56,8 @@ func listing(keys ...string) http.HandlerFunc {
 }
 
 func TestS3IndexPath(t *testing.T) {
-	server := httptest.NewServer(listing("root.txt", "www/", "www/a.txt", "www/docs/b.txt", "www2/secret.txt"))
+	server := httptest.NewServer(listing("root.txt", "www/", "www/a.txt", "www/docs/b.txt", "www2/secret.txt",
+		"www/.env", "www/.git/config", "www/docs/.x", "www/.well-known/y"))
 	defer server.Close()
 
 	s, err := NewS3("bucket", "key", "secret", server.URL, "region")
@@ -66,9 +67,9 @@ func TestS3IndexPath(t *testing.T) {
 
 	everything := []string{"/root.txt", "/www/a.txt", "/www/docs/b.txt", "/www2/secret.txt"}
 	for dir, expected := range map[string][]string{
-		"www":      {"/a.txt", "/docs/b.txt"},
-		"./www":    {"/a.txt", "/docs/b.txt"},
-		"/www/":    {"/a.txt", "/docs/b.txt"},
+		"www":      {"/a.txt", "/docs/b.txt", "/.well-known/y"},
+		"./www":    {"/a.txt", "/docs/b.txt", "/.well-known/y"},
+		"/www/":    {"/a.txt", "/docs/b.txt", "/.well-known/y"},
 		"www/docs": {"/b.txt"},
 		".":        everything,
 		"/":        everything,

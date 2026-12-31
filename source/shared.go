@@ -24,3 +24,14 @@ func cleanPath(path string, dirPath string) string {
 
 	return cleanedPath
 }
+
+// hidden reports if any part of a URL path starts with a dot, /.well-known/ is meant to be public
+func hidden(cleanedPath string) bool {
+	for i, part := range strings.Split(strings.TrimPrefix(cleanedPath, "/"), "/") {
+		if strings.HasPrefix(part, ".") && (i > 0 || part != ".well-known") {
+			return true
+		}
+	}
+
+	return false
+}
