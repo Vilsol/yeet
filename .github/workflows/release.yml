@@ -23,7 +23,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          go-version-file-latest-patch: true
+          check-latest: true
 
       - name: Log in to the Container registry
         uses: docker/login-action@v4

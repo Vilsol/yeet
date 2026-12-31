@@ -17,7 +17,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          go-version-file-latest-patch: true
+          check-latest: true
 
       - name: Vet
         run: go vet ./...
@@ -48,7 +48,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          go-version-file-latest-patch: true
+          check-latest: true
 
       - name: Build
         run: go build -v .
@@ -68,7 +68,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          go-version-file-latest-patch: true
+          check-latest: true
 
       - name: Check config
         uses: goreleaser/goreleaser-action@v7
@@ -96,7 +96,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          go-version-file-latest-patch: true
+          check-latest: true
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
