@@ -96,7 +96,7 @@ func (s S3Redis) Get(path string, host []byte) (*buffer.ReplayBuffer, bool) {
 			Filter: cf,
 		}
 
-		s.CredentialCache.Set(utils.ByteSliceToString(host), s3Wrapper, cache.DefaultExpiration)
+		s.CredentialCache.Set(string(host), s3Wrapper, cache.DefaultExpiration)
 	}
 
 	if s3Wrapper.Filter.Lookup(utils.UnsafeGetBytes(path)) {

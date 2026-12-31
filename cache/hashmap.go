@@ -2,11 +2,14 @@ package cache
 
 import (
 	"io"
+	"time"
 
 	"github.com/cornelk/hashmap"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/viper"
+	"golang.org/x/sync/singleflight"
 
+	"github.com/Vilsol/yeet/buffer"
 	"github.com/Vilsol/yeet/source"
 	"github.com/Vilsol/yeet/utils"
 )
@@ -17,6 +20,12 @@ type HashMapCache struct {
 	data   *hashmap.Map[string, *commonInstance]
 	source source.Source
 	hosts  bool
+	loads  singleflight.Group
+}
+
+type loadResult struct {
+	buffer *buffer.ReplayBuffer
+	failed bool
 }
 
 func NewHashMapCache(source source.Source, hosts bool) (*HashMapCache, error) {
@@ -27,7 +36,7 @@ func NewHashMapCache(source source.Source, hosts bool) (*HashMapCache, error) {
 	}
 
 	if viper.GetBool("expiry") {
-		expiry(c)
+		c.expiry()
 	}
 
 	return c, nil
@@ -56,22 +65,19 @@ func (c *HashMapCache) Index() (int64, error) {
 							RelativePath: event.CleanPath,
 							AbsolutePath: event.AbsPath,
 						},
-						Get: load(c),
 					}
 
-					c.data.Set(event.CleanPath, instance)
+					c.replace(event.CleanPath, instance)
 
 					if viper.GetBool("warmup") {
-						instance.Get(instance, nil)
+						c.Get([]byte(event.CleanPath), nil)
 					}
 
 					log.Trace().Msgf("Added to cache: %s", event.CleanPath)
 				case source.WatchModify:
 					instance, ok := c.data.Get(event.CleanPath)
 					if ok {
-						instance.Get = load(c)
-						instance.Instance.Data = nil
-						instance.Instance.ContentType = ""
+						c.replace(event.CleanPath, &commonInstance{Instance: instance.Instance})
 						log.Trace().Msgf("Evicted from cache: %s", event.CleanPath)
 					}
 				}
@@ -91,31 +97,108 @@ func (c *HashMapCache) Store(path string, host []byte, instance *commonInstance)
 }
 
 func (c *HashMapCache) Get(path []byte, host []byte) (string, io.Reader, int, bool) {
-	if !c.hosts {
-		if instance, ok := c.data.Get(utils.ByteSliceToString(path)); ok {
-			return instance.Get(instance, nil)
-		}
-	} else {
-		key := append(host, path...)
-		instance, ok := c.data.Get(utils.ByteSliceToString(key))
-		if !ok {
-			pathStr := utils.ByteSliceToString(path)
-			instance = &commonInstance{
-				Instance: &CachedInstance{
-					RelativePath: pathStr,
-					AbsolutePath: pathStr,
-				},
-				Get: load(c),
-			}
-			c.data.Set(utils.ByteSliceToString(key), instance)
-		}
-
-		if instance != nil {
-			return instance.Get(instance, host)
-		}
+	key := path
+	if c.hosts {
+		key = append(host, path...)
 	}
 
-	return "", nil, 0, false
+	if instance, ok := c.data.Get(utils.ByteSliceToString(key)); ok {
+		if current := instance.current.Load(); current != nil {
+			return current.FileType(), current.View(), current.Size(), false
+		}
+	} else if !c.hosts {
+		return "", nil, 0, false
+	}
+
+	// Path and host are reused by fasthttp after the request, so anything kept must be a copy
+	result := c.load(string(key), string(path), host)
+	if result.buffer == nil {
+		return "", nil, 0, result.failed
+	}
+
+	return result.buffer.FileType(), result.buffer.View(), result.buffer.Size(), false
+}
+
+// load starts a download, or joins the one that is already being started
+func (c *HashMapCache) load(key string, path string, host []byte) loadResult {
+	result, _, _ := c.loads.Do(key, func() (interface{}, error) {
+		instance, exists := c.data.Get(key)
+		if !exists {
+			if !c.hosts {
+				return loadResult{}, nil
+			}
+
+			instance = &commonInstance{
+				Instance: &CachedInstance{
+					RelativePath: path,
+					AbsolutePath: path,
+				},
+			}
+		}
+
+		if current := instance.current.Load(); current != nil {
+			return loadResult{buffer: current.ReplayBuffer}, nil
+		}
+
+		replayBuffer, failed := c.source.Get(instance.Instance.AbsolutePath, host)
+		if replayBuffer == nil {
+			return loadResult{failed: failed}, nil
+		}
+
+		current := &download{ReplayBuffer: replayBuffer, started: time.Now()}
+		instance.current.Store(current)
+
+		if !exists {
+			c.data.Set(key, instance)
+		}
+
+		go func() {
+			if err := replayBuffer.Process(); err != nil {
+				log.Err(err).Msgf("failed to load: %s", instance.Instance.AbsolutePath)
+				// Let the next request try again
+				instance.current.CompareAndSwap(current, nil)
+				return
+			}
+
+			log.Debug().Msgf("Loaded file [%d][%s]: %s", replayBuffer.Size(), replayBuffer.FileType(), instance.Instance.AbsolutePath)
+		}()
+
+		return loadResult{buffer: replayBuffer}, nil
+	})
+
+	return result.(loadResult)
+}
+
+// replace swaps the whole entry, so a download still running for the old one cannot affect it
+func (c *HashMapCache) replace(key string, instance *commonInstance) {
+	c.data.Set(key, instance)
+	c.loads.Forget(key)
+}
+
+func (c *HashMapCache) expiry() {
+	go func() {
+		ticker := time.NewTicker(viper.GetDuration("expiry.interval"))
+		defer ticker.Stop()
+		for range ticker.C {
+			c.expire(time.Now().Add(viper.GetDuration("expiry.time") * -1))
+		}
+	}()
+}
+
+func (c *HashMapCache) expire(cleanBefore time.Time) {
+	for keyVal := range c.Iter() {
+		current := keyVal.Value.current.Load()
+		if current == nil || !current.started.Before(cleanBefore) {
+			continue
+		}
+
+		if c.hosts {
+			c.data.Del(keyVal.Key)
+		} else {
+			c.replace(keyVal.Key, &commonInstance{Instance: keyVal.Value.Instance})
+		}
+		log.Trace().Msgf("Evicted from cache: %s", keyVal.Key)
+	}
 }
 
 func (c *HashMapCache) Source() source.Source {

@@ -2,22 +2,26 @@ package cache
 
 import (
 	"io"
+	"sync/atomic"
 	"time"
 
+	"github.com/Vilsol/yeet/buffer"
 	"github.com/Vilsol/yeet/source"
 )
 
 type CachedInstance struct {
 	RelativePath string
 	AbsolutePath string
-	Data         []byte
-	ContentType  string
-	LoadTime     time.Time
+}
+
+type download struct {
+	*buffer.ReplayBuffer
+	started time.Time
 }
 
 type commonInstance struct {
 	Instance *CachedInstance
-	Get      func(instance *commonInstance, host []byte) (string, io.Reader, int, bool)
+	current  atomic.Pointer[download]
 }
 
 type KeyValue struct {

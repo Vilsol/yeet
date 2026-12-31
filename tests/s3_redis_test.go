@@ -1,13 +1,19 @@
 package tests
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/yeet/cache"
 	"github.com/Vilsol/yeet/flat/yeet"
 	"github.com/Vilsol/yeet/source"
 	"github.com/Vilsol/yeet/utils"
+	"github.com/aws/aws-sdk-go/aws"
+	"github.com/aws/aws-sdk-go/aws/awserr"
+	"github.com/aws/aws-sdk-go/service/s3"
 	flatbuffers "github.com/google/flatbuffers/go"
+	"github.com/pkg/errors"
 	"github.com/rs/zerolog"
 	cuckoo "github.com/seiflotfy/cuckoofilter"
 	"github.com/spf13/viper"
@@ -47,13 +53,52 @@ func BuildSample() []byte {
 	yeet.S3AddSecret(builder, secretKey)
 	yeet.S3AddRegion(builder, region)
 	yeet.S3AddFilter(builder, encodedFilter)
-	s3 := yeet.S3End(builder)
-	builder.Finish(s3)
+	root := yeet.S3End(builder)
+	builder.Finish(root)
 
 	return builder.FinishedBytes()
 }
 
+func UploadDocs() error {
+	s, err := source.NewS3("yeet", "minio", "minio123", "http://localhost:9000", "us-west-002")
+	if err != nil {
+		return err
+	}
+
+	_, err = s.S3Client.CreateBucket(&s3.CreateBucketInput{Bucket: aws.String("yeet")})
+	var awsErr awserr.Error
+	if err != nil && !(errors.As(err, &awsErr) && awsErr.Code() == s3.ErrCodeBucketAlreadyOwnedByYou) {
+		return err
+	}
+
+	dir, err := os.ReadDir("../docs/")
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range dir {
+		file, err := os.ReadFile("../docs/" + entry.Name())
+		if err != nil {
+			return err
+		}
+
+		if _, err := s.S3Client.PutObject(&s3.PutObjectInput{
+			Bucket: aws.String("yeet"),
+			Key:    aws.String(entry.Name()),
+			Body:   bytes.NewReader(file),
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func GetRedis() (*source.S3Redis, error) {
+	if err := UploadDocs(); err != nil {
+		return nil, err
+	}
+
 	s, err := source.NewS3Redis("tcp", "localhost:6379", "", "", 0)
 	if err != nil {
 		return nil, err
@@ -87,7 +132,6 @@ func TestS3Redis(t *testing.T) {
 		responseBody, err := io.ReadAll(reader)
 
 		testza.AssertNil(t, err)
-		testza.AssertNil(t, reader.(io.Closer).Close())
 		testza.AssertEqual(t, file, responseBody)
 	}
 
@@ -100,6 +144,28 @@ func TestS3Redis(t *testing.T) {
 	testza.AssertEqual(t, "", fileType)
 	testza.AssertNil(t, reader)
 	testza.AssertEqual(t, 0, size)
+}
+
+// fasthttp reuses the memory behind the host for later requests
+func TestS3RedisHostReuse(t *testing.T) {
+	s, err := GetRedis()
+	testza.AssertNil(t, err)
+
+	reused := []byte(host)
+	first, _ := s.Get("/yeet.md", reused)
+	if first == nil {
+		t.Fatal("known host got no file")
+	}
+	testza.AssertNil(t, first.Process())
+
+	// A stale key only matches when its hash happens to be similar, so try many
+	for i := 0; i < 1000; i++ {
+		copy(reused, fmt.Sprintf("evil-%04d:8080", i))
+		if other, _ := s.Get("/yeet.md", reused); other != nil {
+			_ = other.Process()
+			t.Fatalf("unknown host %s got a file from the bucket of %s", reused, host)
+		}
+	}
 }
 
 func BenchmarkS3Redis(b *testing.B) {

@@ -25,7 +25,6 @@ type ReplayBuffer struct {
 	done     bool
 	lock     sync.RWMutex
 	fileType string
-	onDone   func(*ReplayBuffer)
 	size     int
 }
 
@@ -45,16 +44,8 @@ func NewReplayBuffer(size int, fileType string, upstream io.ReadCloser) *ReplayB
 	}
 }
 
-func (r *ReplayBuffer) SetOnDone(onDone func(*ReplayBuffer)) {
-	r.onDone = onDone
-}
-
 func (r *ReplayBuffer) Size() int {
 	return r.size
-}
-
-func (r *ReplayBuffer) Buffer() []byte {
-	return r.buffer[:r.size]
 }
 
 func (r *ReplayBuffer) Process() error {
@@ -68,9 +59,6 @@ func (r *ReplayBuffer) Process() error {
 		n, err := r.upstream.Read(r.buffer[r.allowed:])
 
 		if r.advance(n, err) {
-			if r.err == nil && r.onDone != nil {
-				r.onDone(r)
-			}
 			return r.err
 		}
 	}
