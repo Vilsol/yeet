@@ -65,71 +65,130 @@ func (l Local) IndexPath(dir string, f IndexFunc) (int64, int64, error) {
 }
 
 func (l Local) Watch() (<-chan WatchEvent, error) {
-	events := make(chan WatchEvent, 0)
-
 	watcher, err := fsnotify.NewWatcher()
-
 	if err != nil {
 		return nil, err
 	}
 
-	go func() {
-		for event := range watcher.Events {
-			dirPath := ""
-			for _, path := range viper.GetStringSlice("paths") {
-				if strings.HasPrefix(event.Name, filepath.Clean(path)) {
-					dirPath = path
-				}
-			}
+	w := &localWatcher{
+		Watcher: watcher,
+		events:  make(chan WatchEvent),
+		paths:   viper.GetStringSlice("paths"),
+		folders: make(map[string]struct{}),
+	}
 
-			if dirPath == "" {
-				log.Warn().Msgf("Received update about an unknown path: %s", event.Name)
-				continue
-			}
-
-			clean := cleanPath(event.Name, dirPath)
-			absPath, _ := filepath.Abs(event.Name)
-
-			switch {
-			case event.Op&fsnotify.Rename == fsnotify.Rename:
-				log.Trace().Msgf("Received rename: %s", clean)
-				events <- WatchEvent{
-					CleanPath: clean,
-					AbsPath:   absPath,
-					Op:        WatchRename,
-				}
-			case event.Op&fsnotify.Remove == fsnotify.Remove:
-				log.Trace().Msgf("Received remove: %s", clean)
-				events <- WatchEvent{
-					CleanPath: clean,
-					AbsPath:   absPath,
-					Op:        WatchDelete,
-				}
-			case event.Op&fsnotify.Create == fsnotify.Create:
-				log.Trace().Msgf("Received create: %s", clean)
-				events <- WatchEvent{
-					CleanPath: clean,
-					AbsPath:   absPath,
-					Op:        WatchCreate,
-				}
-			case event.Op&fsnotify.Write == fsnotify.Write:
-				log.Trace().Msgf("Received write: %s", clean)
-				events <- WatchEvent{
-					CleanPath: clean,
-					AbsPath:   absPath,
-					Op:        WatchModify,
-				}
-			}
-		}
-	}()
-
-	for _, dirPath := range viper.GetStringSlice("paths") {
+	for _, dirPath := range w.paths {
 		log.Debug().Msgf("Watching path: %s", dirPath)
-		err = watcher.Add(dirPath)
-		if err != nil {
+		if err := w.addFolder(filepath.Clean(dirPath), false); err != nil {
+			_ = watcher.Close()
 			return nil, err
 		}
 	}
 
-	return events, nil
+	go w.run()
+
+	return w.events, nil
+}
+
+type localWatcher struct {
+	*fsnotify.Watcher
+	events chan WatchEvent
+	paths  []string
+	// Only used by run once it has started
+	folders map[string]struct{}
+}
+
+func (w *localWatcher) run() {
+	for {
+		select {
+		case event, ok := <-w.Events:
+			if !ok {
+				return
+			}
+			w.handle(event)
+		case err, ok := <-w.Errors:
+			if !ok {
+				return
+			}
+			log.Err(err).Msg("error watching files")
+		}
+	}
+}
+
+func (w *localWatcher) handle(event fsnotify.Event) {
+	switch {
+	case event.Has(fsnotify.Rename):
+		w.removeFolder(event.Name)
+		w.send(event.Name, WatchRename)
+	case event.Has(fsnotify.Remove):
+		w.removeFolder(event.Name)
+		w.send(event.Name, WatchDelete)
+	case event.Has(fsnotify.Create):
+		if info, err := os.Lstat(event.Name); err == nil && info.IsDir() {
+			if err := w.addFolder(event.Name, true); err != nil {
+				log.Err(err).Msgf("failed to watch folder: %s", event.Name)
+			}
+			return
+		}
+		w.send(event.Name, WatchCreate)
+	case event.Has(fsnotify.Write):
+		w.send(event.Name, WatchModify)
+	}
+}
+
+// addFolder watches a folder and everything below it. Files can be created before
+// the watch is active, so those found in a new folder are reported here.
+func (w *localWatcher) addFolder(dir string, report bool) error {
+	return filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && (entry.IsDir() || path == dir) {
+			if err = w.Add(path); err == nil {
+				w.folders[path] = struct{}{}
+			}
+		} else if err == nil && report {
+			w.send(path, WatchCreate)
+		}
+
+		if report && os.IsNotExist(err) {
+			// Already gone again
+			return nil
+		}
+		return err
+	})
+}
+
+func (w *localWatcher) removeFolder(dir string) {
+	if _, ok := w.folders[dir]; !ok {
+		return
+	}
+
+	for folder := range w.folders {
+		if folder == dir || strings.HasPrefix(folder, dir+string(filepath.Separator)) {
+			delete(w.folders, folder)
+			// Usually removed by the watcher itself
+			_ = w.Remove(folder)
+		}
+	}
+}
+
+func (w *localWatcher) send(name string, op WatchOp) {
+	clean := ""
+	for _, dirPath := range w.paths {
+		rel, err := filepath.Rel(dirPath, name)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			clean = "/" + filepath.ToSlash(rel)
+		}
+	}
+
+	if clean == "" {
+		log.Warn().Msgf("Received update about an unknown path: %s", name)
+		return
+	}
+
+	log.Trace().Msgf("Received update %d: %s", op, clean)
+	absPath, _ := filepath.Abs(name)
+	w.events <- WatchEvent{
+		CleanPath: clean,
+		AbsPath:   absPath,
+		Op:        op,
+	}
 }

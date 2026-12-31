@@ -3,6 +3,7 @@ package cache
 import (
 	"bytes"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/cornelk/hashmap"
@@ -56,13 +57,15 @@ func (c *HashMapCache) Index() (int64, error) {
 			return 0, err
 		}
 
+		warmup := viper.GetBool("warmup")
+
 		go func(c *HashMapCache, events <-chan source.WatchEvent) {
 			for event := range events {
 				switch event.Op {
 				case source.WatchRename:
 					fallthrough
 				case source.WatchDelete:
-					c.data.Del(event.CleanPath)
+					c.remove(event.CleanPath)
 					log.Trace().Msgf("Removed from cache: %s", event.CleanPath)
 				case source.WatchCreate:
 					instance := &commonInstance{
@@ -74,7 +77,7 @@ func (c *HashMapCache) Index() (int64, error) {
 
 					c.replace(event.CleanPath, instance)
 
-					if viper.GetBool("warmup") {
+					if warmup {
 						c.Get([]byte(event.CleanPath), nil)
 					}
 
@@ -191,6 +194,21 @@ func (c *HashMapCache) load(key string, path string, host []byte) loadResult {
 func (c *HashMapCache) replace(key string, instance *commonInstance) {
 	c.data.Set(key, instance)
 	c.loads.Forget(key)
+}
+
+// remove drops a file, or everything below the path if it is not a known file
+func (c *HashMapCache) remove(path string) {
+	if c.data.Del(path) {
+		c.loads.Forget(path)
+		return
+	}
+
+	for keyVal := range c.Iter() {
+		if strings.HasPrefix(keyVal.Key, path+"/") {
+			c.data.Del(keyVal.Key)
+			c.loads.Forget(keyVal.Key)
+		}
+	}
 }
 
 func (c *HashMapCache) expiry() {
