@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"github.com/MarvinJWendt/testza"
@@ -79,6 +80,54 @@ func BuildSample() []byte {
 	builder.Finish(root)
 
 	return builder.FinishedBytes()
+}
+
+func gzipped(content string) []byte {
+	var out bytes.Buffer
+	w := gzip.NewWriter(&out)
+	_, _ = w.Write([]byte(content))
+	_ = w.Close()
+	return out.Bytes()
+}
+
+func TestStoredTypeAndEncoding(t *testing.T) {
+	bucket, err := source.NewS3("yeet", "minio", "minio123", "http://localhost:9000", "us-west-002")
+	testza.AssertNil(t, err)
+	testza.AssertNil(t, UploadDocs())
+
+	for _, object := range []*s3.PutObjectInput{
+		{Key: aws.String("stored/page.html"), Body: bytes.NewReader(gzipped("<h1>hi</h1>")), ContentEncoding: aws.String("gzip")},
+		{Key: aws.String("stored/data"), Body: strings.NewReader("{}"), ContentType: aws.String("application/json")},
+	} {
+		object.Bucket = aws.String("yeet")
+		_, err := bucket.S3Client.PutObject(context.Background(), object)
+		testza.AssertNil(t, err)
+		// Other tests count the objects
+		defer bucket.S3Client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: object.Bucket, Key: object.Key})
+	}
+
+	viper.Set("paths", []string{"stored"})
+	c, err := cache.NewHashMapCache(bucket, false)
+	testza.AssertNil(t, err)
+	_, err = c.Index()
+	testza.AssertNil(t, err)
+	ws := &server.Webserver{Cache: c}
+
+	var page fasthttp.RequestCtx
+	page.Request.SetRequestURI("/page.html")
+	ws.HandleFastHTTP(&page)
+	testza.AssertEqual(t, "gzip", string(page.Response.Header.ContentEncoding()))
+	testza.AssertEqual(t, "Accept-Encoding", string(page.Response.Header.Peek("Vary")))
+	body, err := page.Response.BodyGunzip()
+	testza.AssertNil(t, err)
+	testza.AssertEqual(t, "<h1>hi</h1>", string(body))
+
+	var data fasthttp.RequestCtx
+	data.Request.SetRequestURI("/data")
+	ws.HandleFastHTTP(&data)
+	testza.AssertEqual(t, "application/json", string(data.Response.Header.ContentType()))
+	testza.AssertEqual(t, "", string(data.Response.Header.ContentEncoding()))
+	testza.AssertEqual(t, "", string(data.Response.Header.Peek("Vary")))
 }
 
 func UploadDocs() error {

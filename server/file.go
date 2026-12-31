@@ -21,8 +21,10 @@ var (
 	headerIfRange         = []byte("If-Range")
 	headerLastModified    = []byte("Last-Modified")
 	headerRange           = []byte("Range")
+	headerVary            = []byte("Vary")
 
-	valueBytes = []byte("bytes")
+	valueAcceptEncoding = []byte("Accept-Encoding")
+	valueBytes          = []byte("bytes")
 )
 
 func serveFile(ctx *fasthttp.RequestCtx, file *buffer.ReplayBuffer, cacheControl string) {
@@ -35,6 +37,11 @@ func serveFile(ctx *fasthttp.RequestCtx, file *buffer.ReplayBuffer, cacheControl
 	}
 	if file.LastModified != "" {
 		header.SetCanonical(headerLastModified, []byte(file.LastModified))
+	}
+
+	if file.ContentEncoding != "" {
+		header.SetContentEncoding(file.ContentEncoding)
+		header.SetCanonical(headerVary, valueAcceptEncoding)
 	}
 
 	if notModified(ctx, file) {

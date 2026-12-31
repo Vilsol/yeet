@@ -113,3 +113,50 @@ func TestGetS3Errors(t *testing.T) {
 		server.Close()
 	}
 }
+
+func TestGetS3TypeAndEncoding(t *testing.T) {
+	for name, test := range map[string]struct {
+		path             string
+		storedType       string
+		storedEncoding   string
+		expectedType     string
+		expectedEncoding string
+	}{
+		"extension wins":       {"/a.html", "application/json", "", "text/html; charset=utf-8", ""},
+		"stored type":          {"/data", "application/json", "", "application/json", ""},
+		"generic type":         {"/data", "application/octet-stream", "", "text/plain; charset=utf-8", ""},
+		"other generic type":   {"/data", "binary/octet-stream", "", "text/plain; charset=utf-8", ""},
+		"encoding":             {"/a.html", "", "gzip", "text/html; charset=utf-8", "gzip"},
+		"upload encoding":      {"/a.html", "", "aws-chunked", "text/html; charset=utf-8", ""},
+		"both encodings":       {"/a.html", "", "aws-chunked, br", "text/html; charset=utf-8", "br"},
+		"no encoding at all":   {"/a.html", "", "identity", "text/html; charset=utf-8", ""},
+		"type with parameters": {"/data", "text/css; charset=utf-8", "", "text/css; charset=utf-8", ""},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", test.storedType)
+			if test.storedEncoding != "" {
+				w.Header().Set("Content-Encoding", test.storedEncoding)
+			}
+			_, _ = w.Write([]byte("hello"))
+		}))
+
+		s, err := NewS3("bucket", "key", "secret", server.URL, "region")
+		if err != nil {
+			t.Fatal(err)
+		}
+		replayBuffer, _ := s.Get(test.path, nil)
+		if replayBuffer == nil {
+			t.Fatalf("%s: no file", name)
+		}
+		if err := replayBuffer.Process(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got := replayBuffer.FileType(); got != test.expectedType {
+			t.Errorf("%s: type %q, want %q", name, got, test.expectedType)
+		}
+		if got := replayBuffer.ContentEncoding; got != test.expectedEncoding {
+			t.Errorf("%s: encoding %q, want %q", name, got, test.expectedEncoding)
+		}
+		server.Close()
+	}
+}

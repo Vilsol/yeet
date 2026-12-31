@@ -21,6 +21,8 @@ type Meta struct {
 	ETag         string
 	LastModified string
 	CacheControl string
+	// ContentEncoding is how the content itself is stored, for example gzip
+	ContentEncoding string
 }
 
 type ReplayBuffer struct {
