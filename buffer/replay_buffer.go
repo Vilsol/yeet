@@ -1,10 +1,18 @@
 package buffer
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"sync"
+
+	"github.com/pkg/errors"
 )
+
+// http.DetectContentType looks at no more than this
+const sniffLen = 512
+
+var ErrTooLong = errors.New("upstream is longer than expected")
 
 var _ io.Reader = (*ReplayBufferView)(nil)
 
@@ -29,9 +37,9 @@ type ReplayBufferView struct {
 func NewReplayBuffer(size int, fileType string, upstream io.ReadCloser) *ReplayBuffer {
 	return &ReplayBuffer{
 		upstream: upstream,
-		buffer:   make([]byte, 0, 512),
-		wait:     make(chan interface{}, 0),
-		lock:     sync.RWMutex{},
+		// The extra byte reveals an upstream that is longer than expected
+		buffer:   make([]byte, size+1),
+		wait:     make(chan interface{}),
 		fileType: fileType,
 		size:     size,
 	}
@@ -46,7 +54,7 @@ func (r *ReplayBuffer) Size() int {
 }
 
 func (r *ReplayBuffer) Buffer() []byte {
-	return r.buffer
+	return r.buffer[:r.size]
 }
 
 func (r *ReplayBuffer) Process() error {
@@ -56,114 +64,101 @@ func (r *ReplayBuffer) Process() error {
 	}()
 
 	for {
-		// Expand buffer if full
-		r.lock.Lock()
-		if len(r.buffer) == cap(r.buffer) {
-			r.buffer = append(r.buffer, 0)[:len(r.buffer)]
-		}
-		r.lock.Unlock()
+		// Views never look past allowed, so this part needs no lock
+		n, err := r.upstream.Read(r.buffer[r.allowed:])
 
-		// Read bytes from upstream
-		n, err := r.upstream.Read(r.buffer[len(r.buffer):cap(r.buffer)])
-
-		// Lock before start mutating values
-		r.lock.Lock()
-
-		r.buffer = r.buffer[:len(r.buffer)+n]
-		r.allowed += n
-
-		// Handle error case
-		if err != nil {
-			r.err = err
-			if r.err == io.EOF {
-				r.err = nil
-			}
-
-			// Try to detect filetype if we haven't already
-			if r.fileType == "" {
-				r.fileType = http.DetectContentType(r.buffer)
-			}
-
+		if r.advance(n, err) {
 			if r.err == nil && r.onDone != nil {
 				r.onDone(r)
 			}
-
-			// Notify downstream of error
-			r.done = true
-			close(r.wait)
-
-			r.lock.Unlock()
-
 			return r.err
 		}
-
-		// Try to detect filetype if we haven't already
-		if r.fileType == "" {
-			r.fileType = http.DetectContentType(r.buffer)
-		}
-
-		// Notify downstream of new bytes available
-		close(r.wait)
-		r.wait = make(chan interface{})
-
-		// Release lock
-		r.lock.Unlock()
 	}
 }
 
-func (r *ReplayBuffer) View() *ReplayBufferView {
+// advance publishes n new bytes and reports whether the upstream is finished
+func (r *ReplayBuffer) advance(n int, err error) bool {
+	r.lock.Lock()
+	defer r.lock.Unlock()
+
+	r.allowed += n
+
+	switch {
+	case r.allowed > r.size:
+		r.allowed = r.size
+		err = ErrTooLong
+	case err == io.EOF && r.allowed < r.size:
+		err = io.ErrUnexpectedEOF
+	}
+
+	r.done = err != nil
+	if err != io.EOF {
+		r.err = err
+	}
+
+	if r.fileType == "" && (r.done || r.allowed >= sniffLen) {
+		r.fileType = http.DetectContentType(r.buffer[:r.allowed])
+	}
+
+	// Wake up everyone waiting for new bytes
+	close(r.wait)
+	if !r.done {
+		r.wait = make(chan interface{})
+	}
+
+	return r.done
+}
+
+func (r *ReplayBuffer) View() io.Reader {
+	r.lock.RLock()
+	defer r.lock.RUnlock()
+
+	if r.done && r.err == nil {
+		return bytes.NewReader(r.buffer[:r.size])
+	}
+
 	return &ReplayBufferView{
 		ReplayBuffer: r,
 	}
 }
 
 func (r *ReplayBuffer) FileType() string {
-	if r.fileType == "" {
+	for {
 		r.lock.RLock()
-		waiter := r.wait
+		fileType, waiter := r.fileType, r.wait
 		r.lock.RUnlock()
+
+		if fileType != "" {
+			return fileType
+		}
+
 		<-waiter
 	}
-
-	return r.fileType
 }
 
 func (r *ReplayBufferView) Read(p []byte) (int, error) {
-	r.lock.RLock()
-	if r.err != nil {
-		return 0, r.err
+	if len(p) == 0 {
+		return 0, nil
 	}
 
-	if r.done {
+	for {
+		r.lock.RLock()
 		n := copy(p, r.buffer[r.offset:r.allowed])
-		r.offset += n
+		done, err, waiter := r.done, r.err, r.wait
+		r.lock.RUnlock()
 
-		if r.offset >= r.size {
-			return n, io.EOF
+		if n > 0 {
+			r.offset += n
+			return n, nil
 		}
 
-		return n, nil
-	}
+		if done {
+			if err == nil {
+				err = io.EOF
+			}
+			return 0, err
+		}
 
-	atLimit := r.offset >= r.allowed
-	waiter := r.wait
-
-	r.lock.RUnlock()
-
-	if atLimit {
 		<-waiter
 	}
-
-	r.lock.RLock()
-	n := copy(p, r.buffer[r.offset:r.allowed])
-	r.offset += n
-
-	if r.offset >= r.size && r.done {
-		return n, io.EOF
-	}
-
-	err := r.err
-	r.lock.RUnlock()
-
-	return n, err
 }
