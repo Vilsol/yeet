@@ -6,16 +6,15 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
-	"github.com/savsgio/atreugo/v11"
 	"github.com/spf13/viper"
 	"github.com/valyala/fasthttp"
 	"github.com/valyala/fasthttp/fasthttpadaptor"
 
 	"github.com/Vilsol/yeet/cache"
-	"time"
 )
 
 func Run(c cache.Cache) error {
@@ -69,17 +68,7 @@ func Run(c cache.Cache) error {
 	}
 
 	log.Info().Msgf("Starting webserver on %s", address)
-
-	server := atreugo.New(atreugo.Config{
-		Addr: address,
-	})
-
-	server.GET("/{path:*}", func(ctx *atreugo.RequestCtx) error {
-		handler(ctx.RequestCtx)
-		return nil
-	})
-
-	return server.Serve(ln)
+	return fasthttp.Serve(ln, handler)
 }
 
 type Webserver struct {
