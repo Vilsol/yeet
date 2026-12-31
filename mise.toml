@@ -1,0 +1,28 @@
+[tasks.test]
+description = "Run the tests that need no services"
+env = { CGO_ENABLED = "0" }
+run = "go test ./buffer/ ./cache/ ./server/"
+
+[tasks.test-race]
+description = "Run the same tests with the race detector, in Docker because it needs a C compiler"
+run = [
+  "go mod download",
+  '''
+docker run --rm -e GOFLAGS=-buildvcs=false \
+  -v "$PWD":/src:ro -w /src \
+  -v "$(go env GOMODCACHE)":/go/pkg/mod:ro \
+  -v yeet-go-build:/root/.cache/go-build \
+  golang:1.27 go test -race ./buffer/ ./cache/ ./server/
+''',
+]
+
+[tasks.test-s3]
+description = "Run the S3 and Redis tests against throwaway services"
+env = { CGO_ENABLED = "0" }
+run = '''
+compose="docker compose -p yeet-test -f docker-compose-dev.yml"
+trap "$compose down -v" EXIT
+$compose up -d
+curl -sf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:9000/minio/health/live
+go test -count=1 ./tests/
+'''
