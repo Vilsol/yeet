@@ -83,13 +83,19 @@ const progressSize = 64 * 1024
 type progressConn struct {
 	net.Conn
 	timeout time.Duration
+	renewed time.Time
 }
 
 func (c *progressConn) Write(p []byte) (int, error) {
 	written := 0
 	for {
-		if err := c.Conn.SetWriteDeadline(time.Now().Add(c.timeout)); err != nil {
-			return written, err
+		// Renewing it for every small response would be noticeable, and an earlier
+		// deadline still leaves three quarters of the time
+		if now := time.Now(); now.Sub(c.renewed) > c.timeout/4 {
+			if err := c.Conn.SetWriteDeadline(now.Add(c.timeout)); err != nil {
+				return written, err
+			}
+			c.renewed = now
 		}
 
 		n, err := c.Conn.Write(p[written:min(written+progressSize, len(p))])
