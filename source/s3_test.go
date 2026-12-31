@@ -86,3 +86,29 @@ func TestS3IndexPath(t *testing.T) {
 		}
 	}
 }
+
+func TestGetS3Errors(t *testing.T) {
+	for code, test := range map[string]struct {
+		status int
+		failed bool
+	}{
+		"NoSuchKey":    {404, false},
+		"NoSuchBucket": {404, true},
+		"AccessDenied": {403, true},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(test.status)
+			_, _ = w.Write([]byte("<Error><Code>" + code + "</Code><Message>message</Message></Error>"))
+		}))
+
+		s, err := NewS3("bucket", "key", "secret", server.URL, "region")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if replayBuffer, failed := s.Get("/a.txt", nil); replayBuffer != nil || failed != test.failed {
+			t.Errorf("%s: got %v, failed %v, want %v", code, replayBuffer, failed, test.failed)
+		}
+		server.Close()
+	}
+}

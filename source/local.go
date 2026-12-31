@@ -20,6 +20,11 @@ type Local struct {
 
 func (l Local) Get(path string, host []byte) (*buffer.ReplayBuffer, bool) {
 	file, err := os.OpenFile(path, os.O_RDONLY, 0664)
+	if os.IsNotExist(err) {
+		log.Warn().Msgf("file does not exist: %s", path)
+		return nil, false
+	}
+
 	if err != nil {
 		log.Err(err).Msg("error reading file")
 		return nil, true

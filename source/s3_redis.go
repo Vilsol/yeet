@@ -64,7 +64,7 @@ func (s S3Redis) Get(path string, host []byte) (*buffer.ReplayBuffer, bool) {
 		if get.Err() != nil {
 			if errors.Is(get.Err(), redis.Nil) {
 				log.Warn().Str("host", utils.ByteSliceToString(host)).Msg("no credentials found")
-				return nil, true
+				return nil, false
 			}
 
 			log.Error().Err(get.Err()).Msg("failed to get credentials")

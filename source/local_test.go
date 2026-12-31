@@ -1,6 +1,7 @@
 package source
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,5 +25,11 @@ func TestWatcherSurvivesErrors(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("nobody reads the errors")
 		}
+	}
+}
+
+func TestLocalMissingFile(t *testing.T) {
+	if replayBuffer, failed := (Local{}).Get(filepath.Join(t.TempDir(), "gone.txt"), nil); replayBuffer != nil || failed {
+		t.Errorf("got %v, failed %v", replayBuffer, failed)
 	}
 }

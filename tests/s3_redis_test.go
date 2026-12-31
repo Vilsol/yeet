@@ -34,6 +34,7 @@ func init() {
 var indexFiles = map[string]string{
 	"site/index.html":       "root page",
 	"site/guide/index.html": "guide page",
+	"site/deleted.txt":      "deleted later",
 	"index.html":            "bucket page",
 }
 
@@ -208,9 +209,37 @@ func TestWebsite(t *testing.T) {
 		}
 	}
 
-	status, content := get(&server.Webserver{Cache: indexed, Index404: []byte("/index.html")}, "/some/page")
-	if status != 200 || content != "root page" {
-		t.Errorf("fallback: got %d %q", status, content)
+	// Deleted after it was indexed
+	_, err = bucket.S3Client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
+		Bucket: aws.String("yeet"),
+		Key:    aws.String("site/deleted.txt"),
+	})
+	testza.AssertNil(t, err)
+
+	if status, _ := get(&server.Webserver{Cache: indexed}, "/deleted.txt"); status != 404 {
+		t.Errorf("deleted file: got %d", status)
+	}
+
+	fallback := &server.Webserver{Cache: indexed, Index404: []byte("/index.html")}
+	for _, path := range []string{"/some/page", "/deleted.txt"} {
+		if status, content := get(fallback, path); status != 200 || content != "root page" {
+			t.Errorf("fallback for %s: got %d %q", path, status, content)
+		}
+	}
+}
+
+func TestUnknownHost(t *testing.T) {
+	s, err := GetRedis()
+	testza.AssertNil(t, err)
+	c, err := cache.NewHashMapCache(s, true)
+	testza.AssertNil(t, err)
+
+	var ctx fasthttp.RequestCtx
+	ctx.Request.SetRequestURI("/yeet.md")
+	ctx.Request.SetHost("unknown.example.com")
+	(&server.Webserver{Cache: c}).HandleFastHTTP(&ctx)
+	if status := ctx.Response.StatusCode(); status != 404 {
+		t.Errorf("got %d", status)
 	}
 }
 

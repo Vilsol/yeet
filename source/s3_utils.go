@@ -8,6 +8,8 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
 
 	"github.com/Vilsol/yeet/buffer"
@@ -20,6 +22,12 @@ func GetS3(client *s3.Client, bucket string, path string) (*buffer.ReplayBuffer,
 		Bucket: aws.String(bucket),
 		Key:    aws.String(cleanedKey),
 	})
+
+	var noSuchKey *types.NoSuchKey
+	if errors.As(err, &noSuchKey) {
+		log.Warn().Msgf("object does not exist: %s", cleanedKey)
+		return nil, false
+	}
 
 	if err != nil {
 		log.Err(err).Msg("failed to get object")
