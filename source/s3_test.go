@@ -38,3 +38,28 @@ func TestGetS3WithoutContentLength(t *testing.T) {
 		t.Errorf("got %v, %v", replayBuffer, failed)
 	}
 }
+
+func TestS3IndexSkipsFolderMarkers(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = w.Write([]byte(`<ListBucketResult><IsTruncated>false</IsTruncated>` +
+			`<Contents><Key>docs/</Key></Contents><Contents><Key>docs/a.txt</Key></Contents></ListBucketResult>`))
+	}))
+	defer server.Close()
+
+	s, err := NewS3("bucket", "key", "secret", server.URL, "region")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var found []string
+	if _, _, err := s.IndexPath("", func(_ string, cleanedPath string) int64 {
+		found = append(found, cleanedPath)
+		return 0
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0] != "/docs/a.txt" {
+		t.Errorf("indexed %v", found)
+	}
+}

@@ -21,8 +21,8 @@ func init() {
 
 	_ = viper.BindPFlag("network", s3RedisCmd.Flags().Lookup("network"))
 	_ = viper.BindPFlag("address", s3RedisCmd.Flags().Lookup("address"))
-	_ = viper.BindPFlag("username", s3RedisCmd.Flags().Lookup("username"))
-	_ = viper.BindPFlag("password", s3RedisCmd.Flags().Lookup("password"))
+	_ = viper.BindPFlag("username", s3RedisCmd.Flags().Lookup("user"))
+	_ = viper.BindPFlag("password", s3RedisCmd.Flags().Lookup("pass"))
 	_ = viper.BindPFlag("db", s3RedisCmd.Flags().Lookup("db"))
 
 	cmd.ServeCMD.AddCommand(s3RedisCmd)

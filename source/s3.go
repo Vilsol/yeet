@@ -61,6 +61,11 @@ func (s S3) IndexPath(dirPath string, f IndexFunc) (int64, int64, error) {
 		}
 
 		for _, object := range page.Contents {
+			// Folder markers are not files
+			if strings.HasSuffix(*object.Key, "/") {
+				continue
+			}
+
 			cleanedPath := cleanPath(*object.Key, dirPath)
 			totalSize += f(*object.Key, cleanedPath)
 			totalCount++

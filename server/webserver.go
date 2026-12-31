@@ -81,7 +81,7 @@ type Webserver struct {
 
 func (h *Webserver) HandleFastHTTP(ctx *fasthttp.RequestCtx) {
 	fileType, stream, size, failed := h.Cache.Get(ctx.Path(), ctx.Host())
-	if size > 0 {
+	if stream != nil {
 		ctx.SetContentType(fileType)
 		ctx.SetBodyStream(stream, size)
 		return
@@ -101,7 +101,7 @@ func (h *Webserver) HandleFastHTTP(ctx *fasthttp.RequestCtx) {
 
 	if h.Index404 != nil {
 		fileType, stream, size, failed := h.Cache.Get(h.Index404, ctx.Host())
-		if size > 0 {
+		if stream != nil {
 			ctx.SetContentType(fileType)
 			ctx.SetBodyStream(stream, size)
 			return
