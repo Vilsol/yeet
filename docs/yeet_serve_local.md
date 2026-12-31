@@ -15,6 +15,7 @@ yeet serve local [flags]
 ### Options inherited from parent commands
 
 ```
+      --404-exclude string         Regex of paths that always return a 404 instead of the fallback or index file
       --404-fallback string        Redirect any 404 to the provided fallback file
       --404-index                  Redirect any 404 to the index file
       --bot-agents string          Bot User-Agent header regex (default "bot|crawl|spider|external|meta|scrap|archive|discourse")

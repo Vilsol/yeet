@@ -26,6 +26,14 @@ func Run(c cache.Cache) error {
 		ws.Index404 = []byte("/" + viper.GetString("index-file"))
 	}
 
+	if exclude := viper.GetString("404-exclude"); exclude != "" {
+		r, err := regexp.Compile(exclude)
+		if err != nil {
+			return errors.Wrap(err, "failed to compile 404 exclude regex")
+		}
+		ws.Exclude404 = r
+	}
+
 	address := viper.GetString("host") + ":" + strconv.Itoa(viper.GetInt("port"))
 
 	ln, err := net.Listen("tcp", address)
@@ -64,6 +72,9 @@ func Run(c cache.Cache) error {
 type Webserver struct {
 	Cache    cache.Cache
 	Index404 []byte
+
+	// Exclude404 matches paths that never get the fallback
+	Exclude404 *regexp.Regexp
 }
 
 func (h *Webserver) HandleFastHTTP(ctx *fasthttp.RequestCtx) {
@@ -76,6 +87,13 @@ func (h *Webserver) HandleFastHTTP(ctx *fasthttp.RequestCtx) {
 
 	if failed {
 		ctx.SetStatusCode(500)
+		return
+	}
+
+	if h.Exclude404 != nil && h.Exclude404.Match(ctx.Path()) {
+		// The file may exist once a newer version is deployed
+		ctx.Response.Header.Set("Cache-Control", "no-store")
+		ctx.SetStatusCode(404)
 		return
 	}
 
