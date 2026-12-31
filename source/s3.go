@@ -4,8 +4,10 @@ import (
 	"context"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/pkg/errors"
@@ -15,6 +17,16 @@ import (
 )
 
 var _ Source = (*S3)(nil)
+
+// readTimeout is how long S3 may send nothing at all, a slow download is fine
+const readTimeout = 30 * time.Second
+
+var httpClient = newHTTPClient(readTimeout)
+
+// newHTTPClient freezes the client, otherwise every S3 client copies it and gets its own connections
+func newHTTPClient(readTimeout time.Duration) aws.HTTPClient {
+	return awshttp.NewBuildableClient().WithReadTimeout(readTimeout).Freeze()
+}
 
 type S3 struct {
 	S3Client *s3.Client
@@ -27,6 +39,7 @@ func NewS3(bucket string, key string, secret string, endpoint string, region str
 	}
 
 	s3Client := s3.New(s3.Options{
+		HTTPClient:   httpClient,
 		Credentials:  credentials.NewStaticCredentialsProvider(key, secret, ""),
 		BaseEndpoint: aws.String(endpoint),
 		Region:       region,
