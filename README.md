@@ -19,6 +19,8 @@ CLI Usage: [Docs](./docs/yeet.md)
 * `--paths .` serves the whole folder or bucket.
 * Files and folders that start with a dot return a 404, except `/.well-known/`. Use `--hidden-files` to serve them.
 * On `SIGTERM` or Ctrl+C, running downloads get up to 30 seconds to finish. Docker only waits 10 seconds by default, use `docker stop -t 30` or `stop_grace_period` to change that.
+* All requested files stay in memory. With `--max-memory 512MB`, the least recently used ones are dropped and loaded again when needed.
+  The limit is for the files, the process itself needs somewhat more. A file larger than the limit still needs its full size while it is being sent.
 * Files are sent with `ETag`, `Last-Modified` and `Cache-Control: no-cache`. Browsers keep them, but check for changes every time.
   Behind a CDN this also makes the CDN check every time. Use `--cache-control` to change the header, or `--cache-control ""` to not send it.
   An S3 object's own `Cache-Control` always wins, except when it is served as the 404 fallback.

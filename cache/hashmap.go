@@ -3,6 +3,7 @@ package cache
 import (
 	"bytes"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cornelk/hashmap"
@@ -23,7 +24,12 @@ type HashMapCache struct {
 	hosts  bool
 	loads  singleflight.Group
 
-	indexFile string
+	indexFile   string
+	memoryLimit int64
+
+	// lock is for changing which downloads are in the cache, reading needs no lock
+	lock       sync.Mutex
+	memoryUsed int64
 }
 
 type loadResult struct {
@@ -32,12 +38,18 @@ type loadResult struct {
 }
 
 func NewHashMapCache(source source.Source, hosts bool) (*HashMapCache, error) {
+	memoryLimit, err := parseMemoryLimit()
+	if err != nil {
+		return nil, err
+	}
+
 	c := &HashMapCache{
 		data:   hashmap.New[string, *commonInstance](),
 		source: source,
 		hosts:  hosts,
 
-		indexFile: viper.GetString("index.file"),
+		indexFile:   viper.GetString("index.file"),
+		memoryLimit: memoryLimit,
 	}
 
 	if viper.GetBool("expiry") {
@@ -124,6 +136,9 @@ func (c *HashMapCache) get(path []byte, host []byte) (*buffer.ReplayBuffer, bool
 
 	if instance, ok := c.data.Get(utils.ByteSliceToString(key)); ok {
 		if current := instance.current.Load(); current != nil {
+			if c.memoryLimit > 0 {
+				current.touch()
+			}
 			return current.ReplayBuffer, false
 		}
 	} else if !c.hosts {
@@ -162,21 +177,19 @@ func (c *HashMapCache) load(key string, path string, host []byte) loadResult {
 		}
 
 		current := &download{ReplayBuffer: replayBuffer, started: time.Now()}
-		instance.current.Store(current)
-
-		if !exists {
-			c.data.Set(key, instance)
-		}
+		current.lastUsed.Store(current.started.UnixNano())
+		c.attach(key, instance, current)
 
 		go func() {
 			if err := replayBuffer.Process(); err != nil {
 				log.Err(err).Msgf("failed to load: %s", instance.Instance.AbsolutePath)
 				// Let the next request try again
-				instance.current.CompareAndSwap(current, nil)
+				c.detach(instance, current)
 				return
 			}
 
 			log.Debug().Msgf("Loaded file [%d][%s]: %s", replayBuffer.Size(), replayBuffer.FileType(), instance.Instance.AbsolutePath)
+			c.finish(key, current)
 		}()
 
 		return loadResult{buffer: replayBuffer}, nil
@@ -187,21 +200,24 @@ func (c *HashMapCache) load(key string, path string, host []byte) loadResult {
 
 // replace swaps the whole entry, so a download still running for the old one cannot affect it
 func (c *HashMapCache) replace(key string, instance *commonInstance) {
-	c.data.Set(key, instance)
-	c.loads.Forget(key)
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	c.swap(key, instance)
 }
 
 // remove drops a file, or everything below the path if it is not a known file
 func (c *HashMapCache) remove(path string) {
-	if c.data.Del(path) {
-		c.loads.Forget(path)
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	if c.drop(path) {
 		return
 	}
 
 	for keyVal := range c.Iter() {
 		if strings.HasPrefix(keyVal.Key, path+"/") {
-			c.data.Del(keyVal.Key)
-			c.loads.Forget(keyVal.Key)
+			c.drop(keyVal.Key)
 		}
 	}
 }
@@ -217,18 +233,16 @@ func (c *HashMapCache) expiry() {
 }
 
 func (c *HashMapCache) expire(cleanBefore time.Time) {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
 	for keyVal := range c.Iter() {
 		current := keyVal.Value.current.Load()
 		if current == nil || !current.started.Before(cleanBefore) {
 			continue
 		}
 
-		if c.hosts {
-			c.data.Del(keyVal.Key)
-		} else {
-			c.replace(keyVal.Key, &commonInstance{Instance: keyVal.Value.Instance})
-		}
-		log.Trace().Msgf("Evicted from cache: %s", keyVal.Key)
+		c.evict(keyVal.Key, keyVal.Value)
 	}
 }
 

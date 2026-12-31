@@ -15,7 +15,13 @@ type CachedInstance struct {
 
 type download struct {
 	*buffer.ReplayBuffer
-	started time.Time
+	started  time.Time
+	lastUsed atomic.Int64
+
+	// These are protected by the lock of the cache
+	bytes    int64
+	attached bool
+	finished bool
 }
 
 type commonInstance struct {

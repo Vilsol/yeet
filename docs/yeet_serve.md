@@ -18,6 +18,7 @@ Serve files with yeet
       --hidden-files[=true|false]   Serve files and folders that start with a dot, /.well-known/ is always served
       --host string                 Hostname to bind the webserver
       --index-file string           The directory default index file (default "index.html")
+      --max-memory string           Memory for cached files, for example 512MB or 2GB (default no limit)
   -p, --paths strings               Paths to serve on the webserver (default [./www])
       --port int                    Port to run the webserver on (default 8080)
       --tls-cert string             TLS Certificate file path

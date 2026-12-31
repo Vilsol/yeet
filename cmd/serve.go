@@ -15,6 +15,8 @@ func init() {
 
 	ServeCMD.PersistentFlags().Bool("warmup", false, "Load all files into memory on startup")
 
+	ServeCMD.PersistentFlags().String("max-memory", "", "Memory for cached files, for example 512MB or 2GB (default no limit)")
+
 	ServeCMD.PersistentFlags().Bool("expiry", false, "Use cache expiry")
 	ServeCMD.PersistentFlags().Duration("expiry-time", time.Minute*60, "Lifetime of a cache entry")
 	ServeCMD.PersistentFlags().Duration("expiry-interval", time.Minute*10, "Interval between cache GC's")
@@ -45,6 +47,8 @@ func init() {
 	_ = viper.BindPFlag("port", ServeCMD.PersistentFlags().Lookup("port"))
 
 	_ = viper.BindPFlag("warmup", ServeCMD.PersistentFlags().Lookup("warmup"))
+
+	_ = viper.BindPFlag("max-memory", ServeCMD.PersistentFlags().Lookup("max-memory"))
 
 	_ = viper.BindPFlag("expiry", ServeCMD.PersistentFlags().Lookup("expiry"))
 	_ = viper.BindPFlag("expiry.time", ServeCMD.PersistentFlags().Lookup("expiry-time"))

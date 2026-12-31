@@ -34,6 +34,7 @@ yeet serve s3 [flags]
       --index-file string           The directory default index file (default "index.html")
       --log string                  The log level to output (default "info")
       --log-file string             File to output logs to
+      --max-memory string           Memory for cached files, for example 512MB or 2GB (default no limit)
   -p, --paths strings               Paths to serve on the webserver (default [./www])
       --port int                    Port to run the webserver on (default 8080)
       --quiet[=true|false]          Do not log anything to console
