@@ -20,26 +20,27 @@ yeet serve s3 [flags]
 ### Options inherited from parent commands
 
 ```
-      --404-exclude string         Regex of paths that always return a 404 instead of the fallback or index file
-      --404-fallback string        Redirect any 404 to the provided fallback file
-      --404-index[=true|false]     Redirect any 404 to the index file
-      --bot-agents string          Bot User-Agent header regex (default "bot|crawl|spider|external|meta|scrap|archive|discourse")
-      --bot-proxy string           Bot proxy URL
-      --cache-control string       Cache-Control header for served files, empty to not send one (default "no-cache")
-      --expiry[=true|false]        Use cache expiry
-      --expiry-interval duration   Interval between cache GC's (default 10m0s)
-      --expiry-time duration       Lifetime of a cache entry (default 1h0m0s)
-      --host string                Hostname to bind the webserver
-      --index-file string          The directory default index file (default "index.html")
-      --log string                 The log level to output (default "info")
-      --log-file string            File to output logs to
-  -p, --paths strings              Paths to serve on the webserver (default [./www])
-      --port int                   Port to run the webserver on (default 8080)
-      --quiet[=true|false]         Do not log anything to console
-      --tls-cert string            TLS Certificate file path
-      --tls-key string             TLS Key file path
-      --warmup[=true|false]        Load all files into memory on startup
-  -w, --watch[=true|false]         Watch filesystem for changes
+      --404-exclude string          Regex of paths that always return a 404 instead of the fallback or index file
+      --404-fallback string         Redirect any 404 to the provided fallback file
+      --404-index[=true|false]      Redirect any 404 to the index file
+      --bot-agents string           Bot User-Agent header regex (default "bot|crawl|spider|external|meta|scrap|archive|discourse")
+      --bot-proxy string            Bot proxy URL
+      --cache-control string        Cache-Control header for served files, empty to not send one (default "no-cache")
+      --expiry[=true|false]         Use cache expiry
+      --expiry-interval duration    Interval between cache GC's (default 10m0s)
+      --expiry-time duration        Lifetime of a cache entry (default 1h0m0s)
+      --hidden-files[=true|false]   Serve files and folders that start with a dot, /.well-known/ is always served
+      --host string                 Hostname to bind the webserver
+      --index-file string           The directory default index file (default "index.html")
+      --log string                  The log level to output (default "info")
+      --log-file string             File to output logs to
+  -p, --paths strings               Paths to serve on the webserver (default [./www])
+      --port int                    Port to run the webserver on (default 8080)
+      --quiet[=true|false]          Do not log anything to console
+      --tls-cert string             TLS Certificate file path
+      --tls-key string              TLS Key file path
+      --warmup[=true|false]         Load all files into memory on startup
+  -w, --watch[=true|false]          Watch filesystem for changes
 ```
 
 ### SEE ALSO

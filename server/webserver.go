@@ -1,11 +1,15 @@
 package server
 
 import (
+	"context"
 	"net"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"os/signal"
 	"regexp"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/pkg/errors"
@@ -63,13 +67,19 @@ func Run(c cache.Cache) error {
 		handler = ws.HandleFastHTTPWithBotProxy(r, timeoutHandler)
 	}
 
-	if viper.GetString("tls.cert") != "" && viper.GetString("tls.key") != "" {
+	cert, key := viper.GetString("tls.cert"), viper.GetString("tls.key")
+	if cert != "" && key != "" {
 		log.Info().Msgf("Starting webserver with TLS on %s", address)
-		return fasthttp.ServeTLS(ln, viper.GetString("tls.cert"), viper.GetString("tls.key"), handler)
+	} else {
+		log.Info().Msgf("Starting webserver on %s", address)
 	}
 
-	log.Info().Msgf("Starting webserver on %s", address)
-	return fasthttp.Serve(ln, handler)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// A second signal stops immediately
+	context.AfterFunc(ctx, stop)
+
+	return serve(ctx, ln, handler, cert, key, defaultLimits)
 }
 
 type Webserver struct {
